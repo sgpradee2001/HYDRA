@@ -11,7 +11,10 @@ class OpticsSystem {
     this.objects = [];
     this.props = [];
     this.sunStreaks = [];
+    this.beamSegments = [];
+    this.hitFlares = [];
     this.selectedId = "r1";
+    this.maxBounces = 5;
 
     this.populate();
     this.seedSunStreaks();
@@ -270,6 +273,206 @@ class OpticsSystem {
     };
   }
 
+  // Law of reflection: r = d - 2(d·n)n
+  reflectVector(dx, dy, nx, ny) {
+    const dot = dx * nx + dy * ny;
+    return {
+      x: dx - 2 * dot * nx,
+      y: dy - 2 * dot * ny,
+    };
+  }
+
+  // Exact ray-circle intersection (returns closest t > minT)
+  intersectRayCircle(ox, oy, dx, dy, cx, cy, r, minT = 8) {
+    const fx = ox - cx;
+    const fy = oy - cy;
+    const b = 2 * (fx * dx + fy * dy);
+    const c = fx * fx + fy * fy - r * r;
+    const disc = b * b - 4 * c;
+    if (disc < 0) return null;
+    const sqrtD = Math.sqrt(disc);
+    const t1 = (-b - sqrtD) / 2;
+    const t2 = (-b + sqrtD) / 2;
+    const t = t1 > minT ? t1 : t2 > minT ? t2 : null;
+    if (t === null) return null;
+    const hx = ox + dx * t;
+    const hy = oy + dy * t;
+    const len = Math.hypot(hx - cx, hy - cy) || 1;
+    return { t, x: hx, y: hy, nx: (hx - cx) / len, ny: (hy - cy) / len };
+  }
+
+  // Ray intersection with parabolic dish mirror line segment & parabolic normal
+  intersectRayReflector(ox, oy, dx, dy, ref, minT = 10) {
+    const halfA = ref.aperture / 2;
+    const tiltRatio = Math.max(0.38, Math.cos((ref.tilt * Math.PI) / 180));
+    const d = ref.depth * (0.65 + 0.55 * tiltRatio);
+    const focalLength = (halfA * halfA) / (4 * Math.max(6, d));
+
+    const cosA = Math.cos(ref.angle);
+    const sinA = Math.sin(ref.angle);
+
+    // Transform ray into reflector local space (+X is dish optical axis)
+    const relOx = ox - ref.x;
+    const relOy = oy - ref.y;
+    const lox = relOx * cosA + relOy * sinA;
+    const loy = -relOx * sinA + relOy * cosA;
+    const ldx = dx * cosA + dy * sinA;
+    const ldy = -dx * sinA + dy * cosA;
+
+    // Solve ray-parabola intersection: x = -d + y^2 / (4f)
+    // lox + t*ldx = -d + (loy + t*ldy)^2 / (4f)
+    const inv4f = 1 / (4 * focalLength);
+    const qa = ldy * ldy * inv4f;
+    const qb = 2 * loy * ldy * inv4f - ldx;
+    const qc = loy * loy * inv4f - lox - d;
+
+    const candidates = [];
+    if (Math.abs(qa) < 1e-6) {
+      if (Math.abs(qb) > 1e-6) {
+        candidates.push(-qc / qb);
+      }
+    } else {
+      const disc = qb * qb - 4 * qa * qc;
+      if (disc >= 0) {
+        const sd = Math.sqrt(disc);
+        candidates.push((-qb - sd) / (2 * qa), (-qb + sd) / (2 * qa));
+      }
+    }
+
+    let bestT = null;
+    let bestLy = 0;
+    for (const t of candidates) {
+      if (t <= minT) continue;
+      const ly = loy + t * ldy;
+      if (Math.abs(ly) <= halfA) {
+        if (bestT === null || t < bestT) {
+          bestT = t;
+          bestLy = ly;
+        }
+      }
+    }
+
+    if (bestT === null) return null;
+
+    // Exact outward/mirror normal of parabola x = y^2/(4f) - d:
+    // Tangent is (y/(2f), 1) -> inward normal toward focus (+X) is (1, -y/(2f))
+    let lnx = 1;
+    let lny = -bestLy / (2 * focalLength);
+    const nLen = Math.hypot(lnx, lny) || 1;
+    lnx /= nLen;
+    lny /= nLen;
+
+    // Flip normal to face incoming ray if hitting back side
+    if (lnx * ldx + lny * ldy > 0) {
+      lnx = -lnx;
+      lny = -lny;
+    }
+
+    // Transform normal & hit point back to world coordinates
+    const nx = lnx * cosA - lny * sinA;
+    const ny = lnx * sinA + lny * cosA;
+    const hx = ox + dx * bestT;
+    const hy = oy + dy * bestT;
+
+    return { t: bestT, x: hx, y: hy, nx, ny };
+  }
+
+  // Recursive multi-bounce ray tracer supporting dish reflection & prism dispersion
+  traceBeam(ox, oy, dx, dy, maxDist, energy, bounce, sourceId, color, hitPower) {
+    if (bounce > this.maxBounces || energy < 0.1 || maxDist <= 4) return;
+
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+
+    let best = null;
+
+    // Check intersections with other parabolic reflectors
+    for (const ref of this.reflectors) {
+      if (bounce === 0 && ref.id === sourceId) continue;
+      const hit = this.intersectRayReflector(ox, oy, ux, uy, ref, bounce === 0 ? 18 : 10);
+      if (hit && hit.t <= maxDist && (!best || hit.t < best.t)) {
+        best = { type: "reflector", target: ref, ...hit };
+      }
+    }
+
+    // Check intersections with reactive delta objects
+    for (const obj of this.objects) {
+      const hit = this.intersectRayCircle(ox, oy, ux, uy, obj.x, obj.y, obj.r + 3, 12);
+      if (hit && hit.t <= maxDist && (!best || hit.t < best.t)) {
+        best = { type: "object", target: obj, ...hit };
+      }
+    }
+
+    const endX = best ? best.x : ox + ux * maxDist;
+    const endY = best ? best.y : oy + uy * maxDist;
+
+    this.beamSegments.push({
+      x1: ox,
+      y1: oy,
+      x2: endX,
+      y2: endY,
+      energy,
+      bounce,
+      color,
+    });
+
+    if (!best) return;
+
+    this.hitFlares.push({
+      x: best.x,
+      y: best.y,
+      energy,
+      color: best.type === "object" && best.target.kind === "prism" ? "#bae6fd" : color,
+      bounce,
+    });
+
+    if (best.type === "reflector") {
+      // Exact specular reflection using parabola normal at hit point
+      const rVec = this.reflectVector(ux, uy, best.nx, best.ny);
+      this.traceBeam(
+        best.x,
+        best.y,
+        rVec.x,
+        rVec.y,
+        maxDist * 0.92,
+        energy * 0.86,
+        bounce + 1,
+        best.target.id,
+        color,
+        hitPower
+      );
+    } else if (best.type === "object") {
+      const obj = best.target;
+      hitPower.set(obj.id, (hitPower.get(obj.id) || 0) + energy);
+
+      // Crystal Prism splits incoming light into 3 refracted/dispersed beams
+      if (obj.kind === "prism" && bounce < this.maxBounces) {
+        const baseAngle = Math.atan2(uy, ux);
+        const dispersion = [
+          { offset: -0.34, color: "#7dd3fc" },
+          { offset: 0.0, color: "#fde047" },
+          { offset: 0.34, color: "#c4b5fd" },
+        ];
+        for (const dRay of dispersion) {
+          const a = baseAngle + dRay.offset;
+          this.traceBeam(
+            obj.x + Math.cos(a) * (obj.r + 4),
+            obj.y + Math.sin(a) * (obj.r + 4),
+            Math.cos(a),
+            Math.sin(a),
+            240,
+            energy * 0.62,
+            bounce + 1,
+            obj.id,
+            dRay.color,
+            hitPower
+          );
+        }
+      }
+    }
+  }
+
   update(dt) {
     // Optional slow solar arc across the delta sky
     if (this.sunAuto) {
@@ -290,7 +493,9 @@ class OpticsSystem {
       if (s.y < -160) s.y += this.height + 320;
     }
 
-    // Reset per-frame hits (weighted by each reflector's directional sun focus power)
+    // Reset per-frame traced beams, flares, and target heat accumulation
+    this.beamSegments = [];
+    this.hitFlares = [];
     const hitPower = new Map();
     for (const obj of this.objects) hitPower.set(obj.id, 0);
 
@@ -298,31 +503,23 @@ class OpticsSystem {
       this.recomputeReflectorOptics(ref);
       const startX = ref.x;
       const startY = ref.y;
-      const endX = ref.x + Math.cos(ref.angle) * ref.beamLength;
-      const endY = ref.y + Math.sin(ref.angle) * ref.beamLength;
-
-      let closestHit = null;
-      let closestDist = ref.beamLength;
-
-      for (const obj of this.objects) {
-        const distToRay = this.pointToSegmentDistance(obj.x, obj.y, startX, startY, endX, endY);
-        if (distToRay <= obj.r + 12) {
-          const d = Math.hypot(obj.x - startX, obj.y - startY);
-          if (d < closestDist) {
-            closestDist = d;
-            closestHit = obj;
-          }
-        }
-      }
-
-      ref.currentBeamLength = closestHit ? closestDist : ref.beamLength;
-      ref.hitObjectId = closestHit ? closestHit.id : null;
-      if (closestHit) {
-        hitPower.set(closestHit.id, (hitPower.get(closestHit.id) || 0) + ref.power);
-      }
+      const dx = Math.cos(ref.angle);
+      const dy = Math.sin(ref.angle);
+      this.traceBeam(
+        startX,
+        startY,
+        dx,
+        dy,
+        ref.beamLength,
+        ref.power,
+        0,
+        ref.id,
+        "#fde047",
+        hitPower
+      );
     }
 
-    // Smoothly charge / cool down target objects scaled by tilt focus power
+    // Smoothly charge / cool down target objects scaled by total incident beam energy
     for (const obj of this.objects) {
       const incoming = hitPower.get(obj.id) || 0;
       if (incoming > 0) {
@@ -529,31 +726,13 @@ class OpticsSystem {
     ctx.save();
     ctx.translate(ref.x, ref.y);
 
-    // Concentrated output beam projecting from focal receiver along reflector axis
-    ctx.save();
-    ctx.rotate(ref.angle);
-    const shimmer = 0.78 + 0.22 * Math.sin(time * 9 + ref.x);
-    const beamGrad = ctx.createLinearGradient(focalLength - 6, 0, beamLen, 0);
-    beamGrad.addColorStop(0, `rgba(254, 240, 138, ${0.8 * power * shimmer})`);
-    beamGrad.addColorStop(0.5, `rgba(251, 191, 36, ${0.42 * power * shimmer})`);
-    beamGrad.addColorStop(1, "rgba(251, 191, 36, 0.06)");
-
-    ctx.strokeStyle = beamGrad;
-    ctx.lineWidth = (ref.hitObjectId ? 7.5 : 5) * (0.65 + 0.5 * power);
-    ctx.lineCap = "round";
+    // Concentrated output beams are now rendered via multi-bounce traceBeam()
+    // Draw subtle dynamic cast shadow based on directional sun azimuth & elevation
+    const sh = this.getShadowOffset(14);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
     ctx.beginPath();
-    ctx.moveTo(focalLength - 6, 0);
-    ctx.lineTo(beamLen, 0);
-    ctx.stroke();
-
-    // Inner white-hot core ray
-    ctx.strokeStyle = `rgba(255, 255, 240, ${0.7 * power * shimmer})`;
-    ctx.lineWidth = 2.2 * (0.6 + 0.4 * power);
-    ctx.beginPath();
-    ctx.moveTo(focalLength - 6, 0);
-    ctx.lineTo(beamLen, 0);
-    ctx.stroke();
-    ctx.restore();
+    ctx.arc(sh.dx, sh.dy, 19, 0, Math.PI * 2);
+    ctx.fill();
 
     // Selection halo ring
     if (isSelected) {
@@ -566,13 +745,6 @@ class OpticsSystem {
       ctx.setLineDash([]);
     }
 
-    // Dynamic cast shadow based on directional sun azimuth & elevation
-    const sh = this.getShadowOffset(14);
-    ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
-    ctx.beginPath();
-    ctx.arc(sh.dx, sh.dy, 19, 0, Math.PI * 2);
-    ctx.fill();
-
     ctx.fillStyle = "#475569";
     ctx.strokeStyle = isSelected ? "#fef08a" : "#94a3b8";
     ctx.lineWidth = isSelected ? 2.5 : 1.5;
@@ -584,16 +756,37 @@ class OpticsSystem {
     // Rotate local frame so +X is the reflector optical axis
     ctx.rotate(ref.angle);
 
-    // Incoming parallel rays reflecting off the parabola into the focus
-    ctx.strokeStyle = `rgba(253, 224, 71, ${0.22 + 0.32 * power})`;
-    ctx.lineWidth = 1.2;
+    // Real law-of-reflection rays from the incoming directional sunbeam off the parabola
+    const sun = this.getSunVector();
+    const cosA = Math.cos(ref.angle);
+    const sinA = Math.sin(ref.angle);
+    // Transform incoming sun ray direction into dish local frame
+    const lsx = sun.x * cosA + sun.y * sinA;
+    const lsy = -sun.x * sinA + sun.y * cosA;
+    ctx.strokeStyle = `rgba(253, 224, 71, ${0.26 + 0.3 * power})`;
+    ctx.lineWidth = 1.25;
     for (const frac of [-0.75, -0.38, 0.38, 0.75]) {
       const py = halfA * frac;
       const px = -d + (py * py) / (4 * focalLength);
+      // Exact parabola inward mirror normal at (px, py)
+      let nx = 1;
+      let ny = -py / (2 * focalLength);
+      const nLen = Math.hypot(nx, ny) || 1;
+      nx /= nLen;
+      ny /= nLen;
+
+      // Incoming ray travels along (lsx, lsy); reflect only if hitting mirror front
+      const dot = lsx * nx + lsy * ny;
       ctx.beginPath();
-      ctx.moveTo(px + 34, py);
+      ctx.moveTo(px - lsx * 26, py - lsy * 26);
       ctx.lineTo(px, py);
-      ctx.lineTo(focalLength - d, 0);
+      if (dot < 0) {
+        const refRay = this.reflectVector(lsx, lsy, nx, ny);
+        ctx.lineTo(px + refRay.x * 28, py + refRay.y * 28);
+      } else {
+        // Fallback coaxial focal convergence preview
+        ctx.lineTo(focalLength - d, 0);
+      }
       ctx.stroke();
     }
 
@@ -772,10 +965,56 @@ class OpticsSystem {
     ctx.restore();
   }
 
+  drawTracedBeams(ctx, time) {
+    ctx.save();
+    ctx.lineCap = "round";
+
+    for (const seg of this.beamSegments) {
+      const shimmer = 0.8 + 0.2 * Math.sin(time * 10 + seg.x1 * 0.05);
+      const outerW = Math.max(2.5, (4.5 + seg.energy * 4.5) * (seg.bounce === 0 ? 1 : 0.88));
+      const innerW = Math.max(1.2, 1.4 + seg.energy * 1.8);
+
+      // Soft outer glow
+      ctx.strokeStyle = seg.color;
+      ctx.globalAlpha = Math.min(0.85, (0.28 + seg.energy * 0.42) * shimmer);
+      ctx.lineWidth = outerW;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+
+      // White-hot specular core
+      ctx.strokeStyle = "#fffff0";
+      ctx.globalAlpha = Math.min(0.95, (0.38 + seg.energy * 0.5) * shimmer);
+      ctx.lineWidth = innerW;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+    }
+
+    // Specular caustic impact flares at every bounce & target point
+    for (const f of this.hitFlares) {
+      const r = 7 + f.energy * 9 + Math.sin(time * 12 + f.x) * 2;
+      const grad = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r);
+      grad.addColorStop(0, "rgba(255, 255, 245, 0.95)");
+      grad.addColorStop(0.45, f.color);
+      grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+      ctx.globalAlpha = Math.min(0.95, 0.45 + f.energy * 0.5);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
   render(ctx, time) {
     this.drawSunbeams(ctx);
     this.drawProps(ctx, time);
     this.drawObjects(ctx, time);
+    this.drawTracedBeams(ctx, time);
     for (const ref of this.reflectors) {
       this.drawReflector(ctx, ref, time);
     }
