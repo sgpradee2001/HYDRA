@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2D Game Starter</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="game-wrapper">
+    <header class="hud">
+      <div class="hud-item">Score: <span id="score">0</span></div>
+      <div class="hud-item">High: <span id="high-score">0</span></div>
+      <button id="pause-btn" class="hud-btn" type="button" aria-label="Pause or resume">Pause</button>
+    </header>
+
+    <div class="canvas-container">
+      <canvas id="game-canvas" width="800" height="500"></canvas>
+
+      <div id="overlay" class="overlay visible">
+        <h1 id="overlay-title">2D Game Starter</h1>
+        <p id="overlay-message">Use WASD or Arrow keys to move. Collect stars and avoid red blocks.</p>
+        <button id="start-btn" class="primary-btn" type="button">Play</button>
+      </div>
+    </div>
+
+    <footer class="controls-hint">
+      <span>Move: WASD / Arrows</span>
+      <span>Pause: P / Esc</span>
+      <span>Restart: R</span>
+    </footer>
+  </main>
+
+  <script src="js/input.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
