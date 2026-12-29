@@ -4,9 +4,13 @@ class Level1Puzzle {
     this.optics = optics;
     this.active = false;
     this.complete = false;
+    this.failed = false;
     this.stepIndex = 0;
     this.startTime = 0;
     this.elapsed = 0;
+    this.timeLimit = 45.0; // Tight starter countdown (seconds)
+    this.timeRemaining = this.timeLimit;
+    this.stepBonus = 4.0;
 
     this.steps = [
       {
@@ -65,9 +69,11 @@ class Level1Puzzle {
   setup() {
     this.active = true;
     this.complete = false;
+    this.failed = false;
     this.stepIndex = 0;
     this.startTime = performance.now();
     this.elapsed = 0;
+    this.timeRemaining = this.timeLimit;
 
     // Configure clean, solvable starter state
     this.optics.sunAuto = false;
@@ -104,8 +110,14 @@ class Level1Puzzle {
   }
 
   update(dt) {
-    if (!this.active || this.complete) return null;
+    if (!this.active || this.complete || this.failed) return null;
     this.elapsed += dt;
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+
+    if (this.timeRemaining <= 0) {
+      this.failed = true;
+      return { event: "timeout", title: "Time expired" };
+    }
 
     const step = this.steps[this.stepIndex];
     if (step && step.check()) {
@@ -117,6 +129,9 @@ class Level1Puzzle {
         return { event: "complete", title: finishedTitle };
       }
 
+      // Small momentum bonus for clearing a step quickly
+      this.timeRemaining += this.stepBonus;
+
       // Highlight the next objective's target automatically
       if (this.steps[this.stepIndex].id === "lock-delta-receiver") {
         this.optics.highlightedTargetId = "recv-mid";
@@ -125,7 +140,7 @@ class Level1Puzzle {
         this.optics.highlightedTargetId = "recv-east";
       }
 
-      return { event: "step", title: finishedTitle };
+      return { event: "step", title: finishedTitle, bonus: this.stepBonus };
     }
 
     return null;

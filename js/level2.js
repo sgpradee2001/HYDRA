@@ -5,8 +5,12 @@ class Level2Puzzle {
     this.emp = emp;
     this.active = false;
     this.complete = false;
+    this.failed = false;
     this.stepIndex = 0;
     this.elapsed = 0;
+    this.timeLimit = 60.0; // Tight dual-target + EMP countdown (seconds)
+    this.timeRemaining = this.timeLimit;
+    this.stepBonus = 6.0;
 
     this.steps = [
       {
@@ -77,8 +81,10 @@ class Level2Puzzle {
   setup() {
     this.active = true;
     this.complete = false;
+    this.failed = false;
     this.stepIndex = 0;
     this.elapsed = 0;
+    this.timeRemaining = this.timeLimit;
 
     // Shifted afternoon sun for a fresh optical geometry challenge
     this.optics.sunAuto = false;
@@ -126,8 +132,14 @@ class Level2Puzzle {
   }
 
   update(dt) {
-    if (!this.active || this.complete) return null;
+    if (!this.active || this.complete || this.failed) return null;
     this.elapsed += dt;
+    this.timeRemaining = Math.max(0, this.timeRemaining - dt);
+
+    if (this.timeRemaining <= 0) {
+      this.failed = true;
+      return { event: "timeout", title: "Time expired" };
+    }
 
     const step = this.steps[this.stepIndex];
     if (step && step.check()) {
@@ -139,13 +151,16 @@ class Level2Puzzle {
         return { event: "complete", title: finishedTitle };
       }
 
+      // Small momentum bonus for clearing a step quickly
+      this.timeRemaining += this.stepBonus;
+
       if (this.steps[this.stepIndex].id === "engage-prism") {
         this.optics.highlightedTargetId = "prism-1";
       } else if (this.steps[this.stepIndex].id === "dual-lock") {
         this.optics.highlightedTargetId = "recv-east";
       }
 
-      return { event: "step", title: finishedTitle };
+      return { event: "step", title: finishedTitle, bonus: this.stepBonus };
     }
 
     return null;

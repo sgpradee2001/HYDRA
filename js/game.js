@@ -451,14 +451,24 @@ class Game {
     });
 
     this.ui.puzzleBanner.classList.toggle("complete", p.complete);
-    this.ui.puzzleTimer.textContent = `${p.elapsed.toFixed(1)}s`;
+    this.ui.puzzleBanner.classList.toggle("warning", !p.complete && !p.failed && p.timeRemaining <= 15 && p.timeRemaining > 8);
+    this.ui.puzzleBanner.classList.toggle("danger", !p.complete && (p.failed || p.timeRemaining <= 8));
+    this.ui.puzzleTimer.classList.toggle("warning", !p.complete && !p.failed && p.timeRemaining <= 15 && p.timeRemaining > 8);
+    this.ui.puzzleTimer.classList.toggle("danger", !p.complete && (p.failed || p.timeRemaining <= 8));
+    this.ui.puzzleTimer.textContent = p.failed
+      ? "0.0s"
+      : `${p.timeRemaining.toFixed(1)}s`;
 
-    if (p.complete) {
+    if (p.failed) {
+      this.ui.puzzleTitle.textContent = `Level ${this.currentLevel} Failed — Time Expired!`;
+      this.ui.puzzleInstruction.textContent =
+        "The solar window closed. Click Reset to try again faster!";
+    } else if (p.complete) {
       this.ui.puzzleTitle.textContent = `Level ${this.currentLevel} Complete — Delta Powered!`;
       this.ui.puzzleInstruction.textContent =
         this.currentLevel === 1
-          ? "Ready for more? Click Level 2 for the Dual Target + EMP puzzle!"
-          : "Dual Convergence achieved under EMP surge! Replay or explore freely.";
+          ? `Cleared with ${p.timeRemaining.toFixed(1)}s left! Click Level 2 for the Dual Target + EMP puzzle.`
+          : `Dual Convergence cleared with ${p.timeRemaining.toFixed(1)}s left under EMP surge!`;
     } else {
       const step = p.getCurrentStep();
       if (step) {
@@ -661,16 +671,25 @@ class Game {
     const puzzleEvt = this.activePuzzle.update(dt);
     if (puzzleEvt) {
       if (puzzleEvt.event === "complete") {
-        this.showToast(`Level ${this.currentLevel} Complete in ${this.activePuzzle.elapsed.toFixed(1)}s!`);
+        this.showToast(`Level ${this.currentLevel} Complete (${this.activePuzzle.timeRemaining.toFixed(1)}s left)!`);
+      } else if (puzzleEvt.event === "timeout") {
+        this.showToast(`Time Expired! Click Reset to retry Level ${this.currentLevel}`);
       } else {
-        this.showToast(`Done: ${puzzleEvt.title}`);
+        this.showToast(`Done: ${puzzleEvt.title} (+${puzzleEvt.bonus}s)`);
       }
       this.syncReflectorUI();
       this.syncSwitchUI();
       this.syncTargetUI();
       this.syncPuzzleUI();
-    } else if (!this.activePuzzle.complete && this.ui.puzzleTimer) {
-      this.ui.puzzleTimer.textContent = `${this.activePuzzle.elapsed.toFixed(1)}s`;
+    } else if (!this.activePuzzle.complete && !this.activePuzzle.failed && this.ui.puzzleTimer) {
+      const rem = this.activePuzzle.timeRemaining;
+      this.ui.puzzleTimer.textContent = `${rem.toFixed(1)}s`;
+      const isWarn = rem <= 15 && rem > 8;
+      const isDanger = rem <= 8;
+      this.ui.puzzleBanner.classList.toggle("warning", isWarn);
+      this.ui.puzzleBanner.classList.toggle("danger", isDanger);
+      this.ui.puzzleTimer.classList.toggle("warning", isWarn);
+      this.ui.puzzleTimer.classList.toggle("danger", isDanger);
     }
 
     this.player.update(dt, this.input, {

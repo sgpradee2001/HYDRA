@@ -364,6 +364,25 @@ body {
   background: linear-gradient(90deg, rgba(6, 78, 59, 0.92), rgba(71, 58, 18, 0.86));
 }
 
+.puzzle-banner.warning {
+  border-color: #f59e0b;
+  background: linear-gradient(90deg, rgba(69, 39, 12, 0.92), rgba(30, 41, 59, 0.92));
+}
+
+.puzzle-banner.danger {
+  border-color: #ef4444;
+  background: linear-gradient(90deg, rgba(95, 18, 28, 0.95), rgba(30, 41, 59, 0.92));
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.35);
+}
+
+.puzzle-timer.warning {
+  color: #fbbf24;
+}
+
+.puzzle-timer.danger {
+  color: #fca5a5;
+}
+
 .puzzle-left {
   display: flex;
   align-items: center;
