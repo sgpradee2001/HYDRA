@@ -2,6 +2,9 @@ window.addEventListener("DOMContentLoaded", () => {
   const canvas = document.getElementById("game-canvas");
 
   const ui = {
+    hudTimer: document.getElementById("hud-timer"),
+    hudScore: document.getElementById("hud-score"),
+    targetProgressFill: document.getElementById("target-progress-fill"),
     irrigated: document.getElementById("irrigated"),
     gates: document.getElementById("gates"),
     targets: document.getElementById("targets"),

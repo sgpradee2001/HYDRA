@@ -10,9 +10,16 @@
   <main class="game-wrapper">
     <header class="hud">
       <div class="hud-stats">
+        <div class="hud-item hud-timer-wrap">Timer: <span id="hud-timer">45.0s</span></div>
+        <div class="hud-item">Score: <span id="hud-score">0</span></div>
+        <div class="hud-item hud-progress-wrap">
+          <span>Targets: <span id="targets">0/0</span></span>
+          <div class="hud-progress-track" aria-hidden="true">
+            <div id="target-progress-fill" class="hud-progress-fill"></div>
+          </div>
+        </div>
         <div class="hud-item">Irrigated: <span id="irrigated">0/0</span></div>
         <div class="hud-item">Gates: <span id="gates">0/0</span></div>
-        <div class="hud-item">Lit Targets: <span id="targets">0/0</span></div>
         <div class="hud-item">Buoys: <span id="buoys">0</span></div>
       </div>
       <div class="hud-actions">

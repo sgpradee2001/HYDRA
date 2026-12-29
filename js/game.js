@@ -17,6 +17,8 @@ class Game {
 
     this.state = "menu"; // "menu" | "playing" | "paused"
     this.buoys = 0;
+    this.bonusScore = 0;
+    this.score = 0;
     this.collectible = null;
     this.draggingReflector = null;
     this.dragMode = null; // "aim" | "tilt"
@@ -381,6 +383,7 @@ class Game {
   startLevel1() {
     this.state = "playing";
     this.currentLevel = 1;
+    this.bonusScore = 0;
     this.hideOverlay();
     this.emp.pulses = [];
     this.emp.autoSurge = false;
@@ -399,6 +402,7 @@ class Game {
   startLevel2() {
     this.state = "playing";
     this.currentLevel = 2;
+    this.bonusScore = 0;
     this.hideOverlay();
     this.activePuzzle = new Level2Puzzle(this.world, this.optics, this.emp);
     this.activePuzzle.setup();
@@ -426,6 +430,7 @@ class Game {
     this.ui.empAutoBtn.classList.toggle("active", this.emp.autoSurge);
     this.lastLitCount = -1;
     this.buoys = 0;
+    this.bonusScore = 0;
     this.player.reset(160, 150);
     this.spawnCollectible();
     this.showToast("Generated new braided delta");
@@ -671,25 +676,37 @@ class Game {
     const puzzleEvt = this.activePuzzle.update(dt);
     if (puzzleEvt) {
       if (puzzleEvt.event === "complete") {
+        this.bonusScore += 250 + Math.round(this.activePuzzle.timeRemaining * 10);
         this.showToast(`Level ${this.currentLevel} Complete (${this.activePuzzle.timeRemaining.toFixed(1)}s left)!`);
       } else if (puzzleEvt.event === "timeout") {
         this.showToast(`Time Expired! Click Reset to retry Level ${this.currentLevel}`);
       } else {
-        this.showToast(`Done: ${puzzleEvt.title} (+${puzzleEvt.bonus}s)`);
+        this.bonusScore += 250;
+        this.showToast(`Done: ${puzzleEvt.title} (+${puzzleEvt.bonus}s, +250 pts)`);
       }
       this.syncReflectorUI();
       this.syncSwitchUI();
       this.syncTargetUI();
       this.syncPuzzleUI();
-    } else if (!this.activePuzzle.complete && !this.activePuzzle.failed && this.ui.puzzleTimer) {
+      this.updateHUD();
+    } else if (!this.activePuzzle.complete && !this.activePuzzle.failed) {
       const rem = this.activePuzzle.timeRemaining;
-      this.ui.puzzleTimer.textContent = `${rem.toFixed(1)}s`;
       const isWarn = rem <= 15 && rem > 8;
       const isDanger = rem <= 8;
-      this.ui.puzzleBanner.classList.toggle("warning", isWarn);
-      this.ui.puzzleBanner.classList.toggle("danger", isDanger);
-      this.ui.puzzleTimer.classList.toggle("warning", isWarn);
-      this.ui.puzzleTimer.classList.toggle("danger", isDanger);
+      if (this.ui.puzzleTimer) {
+        this.ui.puzzleTimer.textContent = `${rem.toFixed(1)}s`;
+        this.ui.puzzleTimer.classList.toggle("warning", isWarn);
+        this.ui.puzzleTimer.classList.toggle("danger", isDanger);
+      }
+      if (this.ui.puzzleBanner) {
+        this.ui.puzzleBanner.classList.toggle("warning", isWarn);
+        this.ui.puzzleBanner.classList.toggle("danger", isDanger);
+      }
+      if (this.ui.hudTimer) {
+        this.ui.hudTimer.textContent = `${rem.toFixed(1)}s`;
+        this.ui.hudTimer.classList.toggle("warning", isWarn);
+        this.ui.hudTimer.classList.toggle("danger", isDanger);
+      }
     }
 
     this.player.update(dt, this.input, {
@@ -785,13 +802,43 @@ class Game {
     this.rafId = requestAnimationFrame(tick);
   }
 
+  computeScore() {
+    const wStats = this.world.getStats();
+    const oStats = this.optics.getStats();
+    return (
+      this.bonusScore +
+      this.buoys * 100 +
+      wStats.irrigatedFields * 25 +
+      oStats.lit * 150
+    );
+  }
+
   updateHUD() {
     const stats = this.world.getStats();
     const optStats = this.optics.getStats();
+    this.score = this.computeScore();
+
     this.ui.irrigated.textContent = `${stats.irrigatedFields}/${stats.totalFields}`;
     this.ui.gates.textContent = `${stats.openGates}/${stats.totalGates}`;
     this.ui.targets.textContent = `${optStats.lit}/${optStats.total}`;
     this.ui.buoys.textContent = this.buoys;
+
+    if (this.ui.hudScore) {
+      this.ui.hudScore.textContent = String(this.score);
+    }
+
+    if (this.ui.targetProgressFill) {
+      const pct = optStats.total > 0 ? Math.round((optStats.lit / optStats.total) * 100) : 0;
+      this.ui.targetProgressFill.style.width = `${pct}%`;
+    }
+
+    if (this.ui.hudTimer && this.activePuzzle) {
+      const rem = this.activePuzzle.timeRemaining;
+      this.ui.hudTimer.textContent = this.activePuzzle.failed ? "0.0s" : `${rem.toFixed(1)}s`;
+      this.ui.hudTimer.classList.toggle("warning", !this.activePuzzle.complete && !this.activePuzzle.failed && rem <= 15 && rem > 8);
+      this.ui.hudTimer.classList.toggle("danger", !this.activePuzzle.complete && (this.activePuzzle.failed || rem <= 8));
+    }
+
     this.ui.pauseBtn.textContent = this.state === "paused" ? "Resume" : "Pause";
     this.ui.pauseBtn.disabled = this.state === "menu";
   }
