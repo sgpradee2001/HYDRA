@@ -81,14 +81,40 @@ class Game {
       this.showToast(`${ref.name} tilt reset to ${this.optics.optimalTilt}°`);
     });
 
-    this.ui.aimCcwBtn.addEventListener("click", () => {
+    this.ui.aimCcwBtn.addEventListener("click", (event) => {
       const ref = this.optics.getSelectedReflector();
-      this.optics.rotateReflector(ref, -Math.PI / 18);
+      const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
+      this.optics.rotateReflector(ref, -step);
     });
 
-    this.ui.aimCwBtn.addEventListener("click", () => {
+    this.ui.aimCwBtn.addEventListener("click", (event) => {
       const ref = this.optics.getSelectedReflector();
-      this.optics.rotateReflector(ref, Math.PI / 18);
+      const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
+      this.optics.rotateReflector(ref, step);
+    });
+
+    this.ui.snapBtn.addEventListener("click", () => {
+      this.optics.snapAssist = !this.optics.snapAssist;
+      this.ui.snapBtn.textContent = this.optics.snapAssist ? "Snap: On" : "Snap: Off";
+      this.ui.snapBtn.classList.toggle("active", this.optics.snapAssist);
+      this.showToast(
+        this.optics.snapAssist
+          ? "Precision snap-to-receiver enabled (±3.5°)"
+          : "Free manual aiming enabled"
+      );
+    });
+
+    this.ui.alignTargetBtn.addEventListener("click", () => {
+      const ref = this.optics.getSelectedReflector();
+      const targetId = this.optics.highlightedTargetId;
+      if (!ref || !targetId) {
+        this.showToast("Select a target pill first");
+        return;
+      }
+      const obj = this.optics.alignReflectorToTarget(ref, targetId);
+      if (obj) {
+        this.showToast(`${ref.name} aligned to ${obj.label}`);
+      }
     });
 
     // Directional sun controls
@@ -162,11 +188,13 @@ class Game {
       if (!this.draggingReflector || this.state !== "playing") return;
       const { x, y } = this.getCanvasCoords(event);
       if (this.dragMode === "aim") {
-        this.optics.aimReflectorToward(this.draggingReflector, x, y);
+        // Hold Shift for ultra-fine free manual aiming without magnetic snap
+        this.optics.aimReflectorToward(this.draggingReflector, x, y, !event.shiftKey);
       } else if (this.dragMode === "tilt") {
         const dy = this.dragLastY - y;
         this.dragLastY = y;
-        this.optics.adjustReflectorTilt(this.draggingReflector, dy * 0.45);
+        const scale = event.shiftKey ? 0.15 : 0.45;
+        this.optics.adjustReflectorTilt(this.draggingReflector, dy * scale);
         this.syncReflectorUI();
       }
     });
@@ -218,10 +246,12 @@ class Game {
         }
       } else if (key === "q" && this.state === "playing") {
         const ref = this.optics.getSelectedReflector();
-        this.optics.rotateReflector(ref, -Math.PI / 18);
+        const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
+        this.optics.rotateReflector(ref, -step);
       } else if (key === "e" && this.state === "playing") {
         const ref = this.optics.getSelectedReflector();
-        this.optics.rotateReflector(ref, Math.PI / 18);
+        const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
+        this.optics.rotateReflector(ref, step);
       } else if ((key === "[" || key === "-") && this.state === "playing") {
         const ref = this.optics.getSelectedReflector();
         if (ref) {
@@ -319,6 +349,16 @@ class Game {
       btn.addEventListener("click", () => {
         this.optics.highlightedTargetId =
           this.optics.highlightedTargetId === t.id ? null : t.id;
+        this.syncTargetUI();
+      });
+      btn.addEventListener("dblclick", () => {
+        const ref = this.optics.getSelectedReflector();
+        if (!ref) return;
+        this.optics.highlightedTargetId = t.id;
+        const obj = this.optics.alignReflectorToTarget(ref, t.id);
+        if (obj) {
+          this.showToast(`${ref.name} aligned to ${obj.label}`);
+        }
         this.syncTargetUI();
       });
       this.ui.targetList.appendChild(btn);

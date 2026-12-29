@@ -33,8 +33,9 @@
       </div>
       <div class="reflector-group">
         <span>Aim</span>
-        <button id="aim-ccw-btn" class="mini-btn" type="button" title="Rotate counter-clockwise (Q)">↺</button>
-        <button id="aim-cw-btn" class="mini-btn" type="button" title="Rotate clockwise (E)">↻</button>
+        <button id="aim-ccw-btn" class="mini-btn" type="button" title="Rotate counter-clockwise (Q, hold Shift for 0.5°)">↺</button>
+        <button id="aim-cw-btn" class="mini-btn" type="button" title="Rotate clockwise (E, hold Shift for 0.5°)">↻</button>
+        <button id="snap-btn" class="mini-btn active" type="button" title="Snap beam to receiver centers within 3.5°">Snap: On</button>
       </div>
       <div class="reflector-power">
         Focus: <span id="focus-power">100%</span>
@@ -59,6 +60,7 @@
     <section id="target-bar" class="reflector-bar target-bar" aria-label="Solar receivers and target detection">
       <div class="reflector-label">
         <strong>Receivers &amp; Targets</strong>
+        <button id="align-target-btn" class="mini-btn" type="button" title="Align selected dish directly to highlighted target (or double-click a pill)">Align Dish</button>
       </div>
       <div id="target-list" class="target-list"></div>
     </section>

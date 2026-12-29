@@ -14,6 +14,9 @@ class OpticsSystem {
     this.beamSegments = [];
     this.hitFlares = [];
     this.selectedId = "r1";
+    this.highlightedTargetId = null;
+    this.snapAssist = true;
+    this.snapAngleDeg = 3.5;
     this.maxBounces = 5;
 
     this.populate();
@@ -280,8 +283,65 @@ class OpticsSystem {
     return null;
   }
 
-  aimReflectorToward(ref, tx, ty) {
-    ref.angle = Math.atan2(ty - ref.y, tx - ref.x);
+  aimReflectorToward(ref, tx, ty, useSnap = true) {
+    let angle = Math.atan2(ty - ref.y, tx - ref.x);
+    let snappedTarget = null;
+
+    if (useSnap && this.snapAssist) {
+      const snapRad = (this.snapAngleDeg * Math.PI) / 180;
+      let bestDiff = snapRad;
+
+      for (const obj of this.objects) {
+        const targetAngle = Math.atan2(obj.y - ref.y, obj.x - ref.x);
+        const diff = Math.abs(Math.atan2(Math.sin(targetAngle - angle), Math.cos(targetAngle - angle)));
+        if (diff <= bestDiff) {
+          bestDiff = diff;
+          angle = targetAngle;
+          snappedTarget = obj;
+        }
+      }
+    }
+
+    ref.angle = angle;
+    ref.snappedTargetId = snappedTarget ? snappedTarget.id : null;
+    return snappedTarget;
+  }
+
+  alignReflectorToTarget(ref, targetId) {
+    if (!ref) return null;
+    const obj = this.objects.find((o) => o.id === targetId);
+    if (!obj) return null;
+    ref.angle = Math.atan2(obj.y - ref.y, obj.x - ref.x);
+    ref.snappedTargetId = obj.id;
+    return obj;
+  }
+
+  getAlignmentInfo(ref) {
+    if (!ref) return null;
+    let bestObj = null;
+    let bestAbsDiff = Infinity;
+    let bestDist = 0;
+
+    for (const obj of this.objects) {
+      const targetAngle = Math.atan2(obj.y - ref.y, obj.x - ref.x);
+      const diffRad = Math.atan2(Math.sin(targetAngle - ref.angle), Math.cos(targetAngle - ref.angle));
+      const absDeg = Math.abs((diffRad * 180) / Math.PI);
+      if (absDeg < bestAbsDiff) {
+        bestAbsDiff = absDeg;
+        bestObj = obj;
+        bestDist = Math.hypot(obj.x - ref.x, obj.y - ref.y);
+      }
+    }
+
+    return bestObj
+      ? {
+          target: bestObj,
+          errorDeg: bestAbsDiff,
+          distance: Math.round(bestDist),
+          aligned: bestAbsDiff <= 0.6,
+          inRange: bestDist <= ref.beamLength + bestObj.r,
+        }
+      : null;
   }
 
   rotateReflector(ref, deltaAngle) {
@@ -996,26 +1056,45 @@ class OpticsSystem {
 
     ctx.restore();
 
-    // On-canvas tilt & efficiency badge for selected reflector
+    // On-canvas tilt, focus & precision alignment badge for selected reflector
     if (isSelected) {
+      const align = this.getAlignmentInfo(ref);
+      const azDeg = (((ref.angle * 180) / Math.PI) % 360 + 360) % 360;
       const pct = Math.round(power * 100);
-      const label = `${ref.tilt}° · ${pct}%`;
+      const errText = align && align.errorDeg <= 12 ? ` · Δ${align.errorDeg.toFixed(1)}°` : "";
+      const label = `${Math.round(azDeg)}° az · ${ref.tilt}° tilt · ${pct}%${errText}`;
       ctx.save();
       ctx.font = "600 10px system-ui, sans-serif";
       const tw = ctx.measureText(label).width;
-      const bx = ref.x - tw / 2 - 6;
+      const bx = ref.x - tw / 2 - 7;
       const by = ref.y + 24;
-      ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-      ctx.strokeStyle = power > 0.8 ? "#facc15" : "#64748b";
-      ctx.lineWidth = 1;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.strokeStyle = align && align.aligned ? "#34d399" : power > 0.8 ? "#facc15" : "#64748b";
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(bx, by, tw + 12, 16, 4);
+      ctx.roundRect(bx, by, tw + 14, 17, 4);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = "#fef9c3";
+      ctx.fillStyle = align && align.aligned ? "#a7f3d0" : "#fef9c3";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(label, ref.x, by + 8);
+      ctx.fillText(label, ref.x, by + 8.5);
+      ctx.restore();
+
+      // Subtle precision dashed sightline for the selected reflector
+      ctx.save();
+      ctx.strokeStyle = align && align.aligned
+        ? "rgba(52, 211, 153, 0.55)"
+        : "rgba(254, 240, 138, 0.25)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.moveTo(ref.x, ref.y);
+      ctx.lineTo(
+        ref.x + Math.cos(ref.angle) * Math.min(ref.beamLength + 40, 420),
+        ref.y + Math.sin(ref.angle) * Math.min(ref.beamLength + 40, 420)
+      );
+      ctx.stroke();
       ctx.restore();
     }
   }
