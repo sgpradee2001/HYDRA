@@ -207,8 +207,8 @@ class OpticsSystem {
         id: "recv-mid",
         kind: "receiver",
         label: "Delta Receiver",
-        x: 495,
-        y: 305,
+        x: 485,
+        y: 225,
         r: 22,
         heat: 0,
         lit: false,
@@ -363,12 +363,18 @@ class OpticsSystem {
 
   // Automatically connect a sequence of reflectors and end at a receiver/target
   connectRelayChain(chainIds) {
+    // Clear previous explicit relay links first
+    for (const r of this.reflectors) {
+      r.isRelayNode = false;
+    }
+
     const connected = [];
     for (let i = 0; i < chainIds.length - 1; i++) {
       const fromRef = this.reflectors.find((r) => r.id === chainIds[i]);
       if (!fromRef) continue;
       fromRef.enabled = true;
       fromRef.autoTrack = false;
+      fromRef.isRelayNode = i > 0;
       this.setReflectorTilt(fromRef, this.sunElevation);
 
       const nextId = chainIds[i + 1];
@@ -660,8 +666,11 @@ class OpticsSystem {
     });
 
     if (best.type === "reflector") {
-      // Exact specular reflection using parabola normal at hit point
-      const rVec = this.reflectVector(ux, uy, best.nx, best.ny);
+      // Connected relay towers re-focus & transmit along their aimed axis;
+      // free-aim reflectors bounce using the exact parabola normal law of reflection.
+      const rVec = best.target.isRelayNode
+        ? { x: Math.cos(best.target.angle), y: Math.sin(best.target.angle) }
+        : this.reflectVector(ux, uy, best.nx, best.ny);
       this.traceBeam(
         best.x,
         best.y,
