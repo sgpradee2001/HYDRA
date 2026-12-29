@@ -16,10 +16,25 @@
         <div class="hud-item">Buoys: <span id="buoys">0</span></div>
       </div>
       <div class="hud-actions">
+        <button id="level1-btn" class="hud-btn" type="button">Level 1</button>
         <button id="regen-btn" class="hud-btn" type="button">New Delta</button>
         <button id="pause-btn" class="hud-btn" type="button">Pause</button>
       </div>
     </header>
+
+    <section id="puzzle-banner" class="puzzle-banner" aria-live="polite">
+      <div class="puzzle-left">
+        <div class="puzzle-dots" id="puzzle-dots"></div>
+        <div class="puzzle-text">
+          <strong id="puzzle-title">Level 1: First Light Across the Delta</strong>
+          <span id="puzzle-instruction">Start Level 1 for a guided 4-step optics &amp; canal puzzle.</span>
+        </div>
+      </div>
+      <div class="puzzle-actions">
+        <span id="puzzle-timer" class="puzzle-timer">0.0s</span>
+        <button id="puzzle-reset-btn" class="mini-btn" type="button">Reset</button>
+      </div>
+    </section>
 
     <section class="reflector-bar" aria-label="Reflector controls">
       <div class="reflector-label">
@@ -102,6 +117,7 @@
   <script src="js/input.js"></script>
   <script src="js/world.js"></script>
   <script src="js/optics.js"></script>
+  <script src="js/level1.js"></script>
   <script src="js/player.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>

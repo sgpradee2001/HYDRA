@@ -9,6 +9,8 @@ class Game {
     this.input = new InputHandler();
     this.world = new DeltaWorld(this.width, this.height);
     this.optics = new OpticsSystem(this.width, this.height);
+    this.level1 = new Level1Puzzle(this.world, this.optics);
+    this.level1.setup();
     this.player = new Player(160, 150);
 
     this.state = "menu"; // "menu" | "playing" | "paused"
@@ -29,6 +31,7 @@ class Game {
     this.syncReflectorUI();
     this.syncSwitchUI();
     this.syncTargetUI();
+    this.syncPuzzleUI();
     this.render();
     this.startLoop();
   }
@@ -56,6 +59,14 @@ class Game {
 
     this.ui.regenBtn.addEventListener("click", () => {
       this.regenerateDelta();
+    });
+
+    this.ui.level1Btn.addEventListener("click", () => {
+      this.startLevel1();
+    });
+
+    this.ui.puzzleResetBtn.addEventListener("click", () => {
+      this.startLevel1();
     });
 
     // Reflector control bar actions
@@ -326,9 +337,24 @@ class Game {
     this.updateHUD();
   }
 
+  startLevel1() {
+    this.state = "playing";
+    this.hideOverlay();
+    this.level1 = new Level1Puzzle(this.world, this.optics);
+    this.level1.setup();
+    this.updateHUD();
+    this.syncReflectorUI();
+    this.syncSwitchUI();
+    this.syncTargetUI();
+    this.syncPuzzleUI();
+    this.showToast("Level 1 started: First Light Across the Delta");
+  }
+
   regenerateDelta() {
     this.world = new DeltaWorld(this.width, this.height, Date.now());
     this.optics = new OpticsSystem(this.width, this.height);
+    this.level1 = new Level1Puzzle(this.world, this.optics);
+    this.level1.setup();
     this.lastLitCount = -1;
     this.buoys = 0;
     this.player.reset(160, 150);
@@ -337,6 +363,37 @@ class Game {
     this.updateHUD();
     this.syncReflectorUI();
     this.syncSwitchUI();
+    this.syncPuzzleUI();
+  }
+
+  syncPuzzleUI() {
+    if (!this.ui.puzzleDots) return;
+    this.ui.puzzleDots.innerHTML = "";
+    this.level1.steps.forEach((_, idx) => {
+      const dot = document.createElement("span");
+      dot.className = "puzzle-dot";
+      if (this.level1.complete || idx < this.level1.stepIndex) {
+        dot.classList.add("done");
+      } else if (idx === this.level1.stepIndex) {
+        dot.classList.add("active");
+      }
+      this.ui.puzzleDots.appendChild(dot);
+    });
+
+    this.ui.puzzleBanner.classList.toggle("complete", this.level1.complete);
+    this.ui.puzzleTimer.textContent = `${this.level1.elapsed.toFixed(1)}s`;
+
+    if (this.level1.complete) {
+      this.ui.puzzleTitle.textContent = "Level 1 Complete — Delta Powered!";
+      this.ui.puzzleInstruction.textContent =
+        "Great work! Keep exploring freely or press Reset / New Delta to replay.";
+    } else {
+      const step = this.level1.getCurrentStep();
+      if (step) {
+        this.ui.puzzleTitle.textContent = `Level 1 · Step ${this.level1.stepIndex + 1}/${this.level1.steps.length}: ${step.title}`;
+        this.ui.puzzleInstruction.textContent = step.instruction;
+      }
+    }
   }
 
   syncReflectorUI() {
@@ -501,6 +558,22 @@ class Game {
 
     if (this.state !== "playing") return;
 
+    // Advance guided Level 1 starter puzzle
+    const puzzleEvt = this.level1.update(dt);
+    if (puzzleEvt) {
+      if (puzzleEvt.event === "complete") {
+        this.showToast(`Level 1 Complete in ${this.level1.elapsed.toFixed(1)}s!`);
+      } else {
+        this.showToast(`Done: ${puzzleEvt.title}`);
+      }
+      this.syncReflectorUI();
+      this.syncSwitchUI();
+      this.syncTargetUI();
+      this.syncPuzzleUI();
+    } else if (!this.level1.complete && this.ui.puzzleTimer) {
+      this.ui.puzzleTimer.textContent = `${this.level1.elapsed.toFixed(1)}s`;
+    }
+
     this.player.update(dt, this.input, {
       width: this.width,
       height: this.height,
@@ -574,6 +647,7 @@ class Game {
     this.ctx.clearRect(0, 0, this.width, this.height);
     this.world.render(this.ctx, this.elapsedTime);
     this.optics.render(this.ctx, this.elapsedTime);
+    this.level1.drawHint(this.ctx, this.elapsedTime);
     this.drawCollectible(this.ctx);
     this.player.draw(this.ctx);
     this.drawToast(this.ctx);
