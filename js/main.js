@@ -9,6 +9,7 @@ window.addEventListener("DOMContentLoaded", () => {
     empBtn: document.getElementById("emp-btn"),
     empAutoBtn: document.getElementById("emp-auto-btn"),
     level1Btn: document.getElementById("level1-btn"),
+    level2Btn: document.getElementById("level2-btn"),
     regenBtn: document.getElementById("regen-btn"),
     pauseBtn: document.getElementById("pause-btn"),
     puzzleBanner: document.getElementById("puzzle-banner"),

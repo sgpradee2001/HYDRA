@@ -10,8 +10,9 @@ class Game {
     this.world = new DeltaWorld(this.width, this.height);
     this.optics = new OpticsSystem(this.width, this.height);
     this.emp = new EMPSystem(this.width, this.height, this.optics);
-    this.level1 = new Level1Puzzle(this.world, this.optics);
-    this.level1.setup();
+    this.currentLevel = 1;
+    this.activePuzzle = new Level1Puzzle(this.world, this.optics);
+    this.activePuzzle.setup();
     this.player = new Player(160, 150);
 
     this.state = "menu"; // "menu" | "playing" | "paused"
@@ -82,8 +83,16 @@ class Game {
       this.startLevel1();
     });
 
+    this.ui.level2Btn.addEventListener("click", () => {
+      this.startLevel2();
+    });
+
     this.ui.puzzleResetBtn.addEventListener("click", () => {
-      this.startLevel1();
+      if (this.currentLevel === 2) {
+        this.startLevel2();
+      } else {
+        this.startLevel1();
+      }
     });
 
     // Reflector control bar actions
@@ -371,9 +380,14 @@ class Game {
 
   startLevel1() {
     this.state = "playing";
+    this.currentLevel = 1;
     this.hideOverlay();
-    this.level1 = new Level1Puzzle(this.world, this.optics);
-    this.level1.setup();
+    this.emp.pulses = [];
+    this.emp.autoSurge = false;
+    this.ui.empAutoBtn.textContent = "EMP Auto: Off";
+    this.ui.empAutoBtn.classList.remove("active");
+    this.activePuzzle = new Level1Puzzle(this.world, this.optics);
+    this.activePuzzle.setup();
     this.updateHUD();
     this.syncReflectorUI();
     this.syncSwitchUI();
@@ -382,12 +396,34 @@ class Game {
     this.showToast("Level 1 started: First Light Across the Delta");
   }
 
+  startLevel2() {
+    this.state = "playing";
+    this.currentLevel = 2;
+    this.hideOverlay();
+    this.activePuzzle = new Level2Puzzle(this.world, this.optics, this.emp);
+    this.activePuzzle.setup();
+    this.ui.empAutoBtn.textContent = "EMP Auto: On";
+    this.ui.empAutoBtn.classList.add("active");
+    this.updateHUD();
+    this.syncReflectorUI();
+    this.syncSwitchUI();
+    this.syncTargetUI();
+    this.syncPuzzleUI();
+    this.showToast("Level 2 started: Dual Convergence (EMP Active)");
+  }
+
   regenerateDelta() {
     this.world = new DeltaWorld(this.width, this.height, Date.now());
     this.optics = new OpticsSystem(this.width, this.height);
     this.emp = new EMPSystem(this.width, this.height, this.optics);
-    this.level1 = new Level1Puzzle(this.world, this.optics);
-    this.level1.setup();
+    if (this.currentLevel === 2) {
+      this.activePuzzle = new Level2Puzzle(this.world, this.optics, this.emp);
+    } else {
+      this.activePuzzle = new Level1Puzzle(this.world, this.optics);
+    }
+    this.activePuzzle.setup();
+    this.ui.empAutoBtn.textContent = this.emp.autoSurge ? "EMP Auto: On" : "EMP Auto: Off";
+    this.ui.empAutoBtn.classList.toggle("active", this.emp.autoSurge);
     this.lastLitCount = -1;
     this.buoys = 0;
     this.player.reset(160, 150);
@@ -401,29 +437,32 @@ class Game {
 
   syncPuzzleUI() {
     if (!this.ui.puzzleDots) return;
+    const p = this.activePuzzle;
     this.ui.puzzleDots.innerHTML = "";
-    this.level1.steps.forEach((_, idx) => {
+    p.steps.forEach((_, idx) => {
       const dot = document.createElement("span");
       dot.className = "puzzle-dot";
-      if (this.level1.complete || idx < this.level1.stepIndex) {
+      if (p.complete || idx < p.stepIndex) {
         dot.classList.add("done");
-      } else if (idx === this.level1.stepIndex) {
+      } else if (idx === p.stepIndex) {
         dot.classList.add("active");
       }
       this.ui.puzzleDots.appendChild(dot);
     });
 
-    this.ui.puzzleBanner.classList.toggle("complete", this.level1.complete);
-    this.ui.puzzleTimer.textContent = `${this.level1.elapsed.toFixed(1)}s`;
+    this.ui.puzzleBanner.classList.toggle("complete", p.complete);
+    this.ui.puzzleTimer.textContent = `${p.elapsed.toFixed(1)}s`;
 
-    if (this.level1.complete) {
-      this.ui.puzzleTitle.textContent = "Level 1 Complete — Delta Powered!";
+    if (p.complete) {
+      this.ui.puzzleTitle.textContent = `Level ${this.currentLevel} Complete — Delta Powered!`;
       this.ui.puzzleInstruction.textContent =
-        "Great work! Keep exploring freely or press Reset / New Delta to replay.";
+        this.currentLevel === 1
+          ? "Ready for more? Click Level 2 for the Dual Target + EMP puzzle!"
+          : "Dual Convergence achieved under EMP surge! Replay or explore freely.";
     } else {
-      const step = this.level1.getCurrentStep();
+      const step = p.getCurrentStep();
       if (step) {
-        this.ui.puzzleTitle.textContent = `Level 1 · Step ${this.level1.stepIndex + 1}/${this.level1.steps.length}: ${step.title}`;
+        this.ui.puzzleTitle.textContent = `Level ${this.currentLevel} · Step ${p.stepIndex + 1}/${p.steps.length}: ${step.title}`;
         this.ui.puzzleInstruction.textContent = step.instruction;
       }
     }
@@ -618,11 +657,11 @@ class Game {
 
     if (this.state !== "playing") return;
 
-    // Advance guided Level 1 starter puzzle
-    const puzzleEvt = this.level1.update(dt);
+    // Advance active guided puzzle (Level 1 or Level 2)
+    const puzzleEvt = this.activePuzzle.update(dt);
     if (puzzleEvt) {
       if (puzzleEvt.event === "complete") {
-        this.showToast(`Level 1 Complete in ${this.level1.elapsed.toFixed(1)}s!`);
+        this.showToast(`Level ${this.currentLevel} Complete in ${this.activePuzzle.elapsed.toFixed(1)}s!`);
       } else {
         this.showToast(`Done: ${puzzleEvt.title}`);
       }
@@ -630,8 +669,8 @@ class Game {
       this.syncSwitchUI();
       this.syncTargetUI();
       this.syncPuzzleUI();
-    } else if (!this.level1.complete && this.ui.puzzleTimer) {
-      this.ui.puzzleTimer.textContent = `${this.level1.elapsed.toFixed(1)}s`;
+    } else if (!this.activePuzzle.complete && this.ui.puzzleTimer) {
+      this.ui.puzzleTimer.textContent = `${this.activePuzzle.elapsed.toFixed(1)}s`;
     }
 
     this.player.update(dt, this.input, {
@@ -708,7 +747,7 @@ class Game {
     this.world.render(this.ctx, this.elapsedTime);
     this.optics.render(this.ctx, this.elapsedTime);
     this.emp.render(this.ctx, this.elapsedTime);
-    this.level1.drawHint(this.ctx, this.elapsedTime);
+    this.activePuzzle.drawHint(this.ctx, this.elapsedTime);
     this.drawCollectible(this.ctx);
     this.player.draw(this.ctx);
     this.drawToast(this.ctx);
