@@ -8,11 +8,14 @@ class Game {
     this.height = canvas.height;
     this.input = new InputHandler();
     this.world = new DeltaWorld(this.width, this.height);
+    this.optics = new OpticsSystem(this.width, this.height);
     this.player = new Player(160, 150);
 
     this.state = "menu"; // "menu" | "playing" | "paused"
     this.buoys = 0;
     this.collectible = null;
+    this.draggingReflector = null;
+    this.lastLitCount = -1;
     this.elapsedTime = 0;
     this.lastTime = 0;
     this.rafId = null;
@@ -23,6 +26,14 @@ class Game {
     this.updateHUD();
     this.render();
     this.startLoop();
+  }
+
+  getCanvasCoords(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * (this.width / rect.width),
+      y: (event.clientY - rect.top) * (this.height / rect.height),
+    };
   }
 
   bindEvents() {
@@ -42,13 +53,17 @@ class Game {
       this.regenerateDelta();
     });
 
-    this.canvas.addEventListener("click", (event) => {
+    this.canvas.addEventListener("pointerdown", (event) => {
       if (this.state !== "playing") return;
-      const rect = this.canvas.getBoundingClientRect();
-      const scaleX = this.width / rect.width;
-      const scaleY = this.height / rect.height;
-      const x = (event.clientX - rect.left) * scaleX;
-      const y = (event.clientY - rect.top) * scaleY;
+      const { x, y } = this.getCanvasCoords(event);
+
+      const ref = this.optics.getReflectorAt(x, y);
+      if (ref) {
+        this.draggingReflector = ref;
+        this.optics.selectedId = ref.id;
+        this.canvas.setPointerCapture(event.pointerId);
+        return;
+      }
 
       const gate = this.world.toggleGateAt(x, y);
       if (gate) {
@@ -57,17 +72,36 @@ class Game {
       }
     });
 
+    this.canvas.addEventListener("pointermove", (event) => {
+      if (!this.draggingReflector || this.state !== "playing") return;
+      const { x, y } = this.getCanvasCoords(event);
+      this.optics.aimReflectorToward(this.draggingReflector, x, y);
+    });
+
+    const releaseDrag = () => {
+      if (this.draggingReflector) {
+        this.draggingReflector = null;
+      }
+    };
+    this.canvas.addEventListener("pointerup", releaseDrag);
+    this.canvas.addEventListener("pointercancel", releaseDrag);
+
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
       if (key === "p" || key === "escape") {
         this.togglePause();
       } else if (key === "r") {
         this.regenerateDelta();
-      } else if ((key === " " || key === "e") && this.state === "playing") {
+      } else if (key === " " && this.state === "playing") {
         const gate = this.world.toggleNearestGate(this.player.centerX, this.player.centerY);
         if (gate) {
           this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
           this.updateHUD();
+        }
+      } else if (key === "e" && this.state === "playing") {
+        const ref = this.optics.rotateNearestReflector(this.player.centerX, this.player.centerY);
+        if (ref) {
+          this.showToast(`Rotated ${ref.name}`);
         }
       }
     });
@@ -81,6 +115,8 @@ class Game {
 
   regenerateDelta() {
     this.world = new DeltaWorld(this.width, this.height, Date.now());
+    this.optics = new OpticsSystem(this.width, this.height);
+    this.lastLitCount = -1;
     this.buoys = 0;
     this.player.reset(160, 150);
     this.spawnCollectible();
@@ -116,6 +152,16 @@ class Game {
   update(dt) {
     this.elapsedTime += dt;
     this.world.update(dt);
+    this.optics.update(dt);
+
+    const optStats = this.optics.getStats();
+    if (optStats.lit !== this.lastLitCount) {
+      if (this.lastLitCount !== -1 && optStats.lit > this.lastLitCount) {
+        this.showToast(`Solar target ignited (${optStats.lit}/${optStats.total})`);
+      }
+      this.lastLitCount = optStats.lit;
+      this.updateHUD();
+    }
 
     if (this.toast) {
       this.toast.timer -= dt;
@@ -196,6 +242,7 @@ class Game {
   render() {
     this.ctx.clearRect(0, 0, this.width, this.height);
     this.world.render(this.ctx, this.elapsedTime);
+    this.optics.render(this.ctx, this.elapsedTime);
     this.drawCollectible(this.ctx);
     this.player.draw(this.ctx);
     this.drawToast(this.ctx);
@@ -216,8 +263,10 @@ class Game {
 
   updateHUD() {
     const stats = this.world.getStats();
+    const optStats = this.optics.getStats();
     this.ui.irrigated.textContent = `${stats.irrigatedFields}/${stats.totalFields}`;
     this.ui.gates.textContent = `${stats.openGates}/${stats.totalGates}`;
+    this.ui.targets.textContent = `${optStats.lit}/${optStats.total}`;
     this.ui.buoys.textContent = this.buoys;
     this.ui.pauseBtn.textContent = this.state === "paused" ? "Resume" : "Pause";
     this.ui.pauseBtn.disabled = this.state === "menu";

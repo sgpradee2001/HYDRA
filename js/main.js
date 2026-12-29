@@ -4,6 +4,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const ui = {
     irrigated: document.getElementById("irrigated"),
     gates: document.getElementById("gates"),
+    targets: document.getElementById("targets"),
     buoys: document.getElementById("buoys"),
     regenBtn: document.getElementById("regen-btn"),
     pauseBtn: document.getElementById("pause-btn"),
