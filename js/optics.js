@@ -159,8 +159,58 @@ class OpticsSystem {
         r: 18,
         heat: 0,
         lit: false,
+        incidentEnergy: 0,
+        detectedBy: [],
+        lockState: "idle",
+      },
+      // Dedicated Solar Receiver Towers
+      {
+        id: "recv-west",
+        kind: "receiver",
+        label: "West Receiver",
+        x: 205,
+        y: 355,
+        r: 20,
+        heat: 0,
+        lit: false,
+        incidentEnergy: 0,
+        detectedBy: [],
+        lockState: "idle",
+      },
+      {
+        id: "recv-mid",
+        kind: "receiver",
+        label: "Delta Receiver",
+        x: 495,
+        y: 305,
+        r: 22,
+        heat: 0,
+        lit: false,
+        incidentEnergy: 0,
+        detectedBy: [],
+        lockState: "idle",
+      },
+      {
+        id: "recv-east",
+        kind: "receiver",
+        label: "East Receiver",
+        x: 845,
+        y: 465,
+        r: 20,
+        heat: 0,
+        lit: false,
+        incidentEnergy: 0,
+        detectedBy: [],
+        lockState: "idle",
       },
     ];
+
+    // Ensure every object carries detection telemetry fields
+    for (const obj of this.objects) {
+      obj.incidentEnergy = 0;
+      obj.detectedBy = [];
+      obj.lockState = "idle";
+    }
 
     // Environmental delta props (crates, bollards, timber rafts, stone markers)
     this.props = [
@@ -267,10 +317,28 @@ class OpticsSystem {
 
   getStats() {
     const lit = this.objects.filter((o) => o.lit).length;
+    const receivers = this.objects.filter((o) => o.kind === "receiver");
+    const lockedReceivers = receivers.filter((o) => o.lit).length;
+    const detecting = this.objects.filter((o) => o.incidentEnergy > 0).length;
     return {
       lit,
       total: this.objects.length,
+      lockedReceivers,
+      totalReceivers: receivers.length,
+      detecting,
     };
+  }
+
+  getTargetSummary() {
+    return this.objects.map((o) => ({
+      id: o.id,
+      kind: o.kind,
+      label: o.label,
+      lockState: o.lockState,
+      charge: Math.round(o.heat * 100),
+      watts: Math.round(o.incidentEnergy * 1000),
+      detectedBy: o.detectedBy,
+    }));
   }
 
   // Law of reflection: r = d - 2(d·n)n
@@ -445,6 +513,9 @@ class OpticsSystem {
     } else if (best.type === "object") {
       const obj = best.target;
       hitPower.set(obj.id, (hitPower.get(obj.id) || 0) + energy);
+      if (obj.detectedBy && !obj.detectedBy.includes(sourceId)) {
+        obj.detectedBy.push(sourceId);
+      }
 
       // Crystal Prism splits incoming light into 3 refracted/dispersed beams
       if (obj.kind === "prism" && bounce < this.maxBounces) {
@@ -497,7 +568,10 @@ class OpticsSystem {
     this.beamSegments = [];
     this.hitFlares = [];
     const hitPower = new Map();
-    for (const obj of this.objects) hitPower.set(obj.id, 0);
+    for (const obj of this.objects) {
+      hitPower.set(obj.id, 0);
+      obj.detectedBy = [];
+    }
 
     for (const ref of this.reflectors) {
       this.recomputeReflectorOptics(ref);
@@ -519,15 +593,23 @@ class OpticsSystem {
       );
     }
 
-    // Smoothly charge / cool down target objects scaled by total incident beam energy
+    // Smoothly charge / cool down target objects & update detection state
     for (const obj of this.objects) {
       const incoming = hitPower.get(obj.id) || 0;
+      obj.incidentEnergy = incoming;
       if (incoming > 0) {
         obj.heat = Math.min(1, obj.heat + dt * 1.45 * incoming);
       } else {
         obj.heat = Math.max(0, obj.heat - dt * 0.55);
       }
       obj.lit = obj.heat >= 0.65;
+      if (obj.lit) {
+        obj.lockState = "locked";
+      } else if (incoming > 0 || obj.heat > 0.08) {
+        obj.lockState = "acquiring";
+      } else {
+        obj.lockState = "idle";
+      }
     }
   }
 
@@ -706,6 +788,87 @@ class OpticsSystem {
         ctx.lineTo(-7, 0);
         ctx.closePath();
         ctx.fill();
+      } else if (obj.kind === "receiver") {
+        // Dedicated Solar Receiver Tower with concentric collector rings
+        const ringColor =
+          obj.lockState === "locked"
+            ? "#34d399"
+            : obj.lockState === "acquiring"
+              ? "#fbbf24"
+              : "#64748b";
+
+        // Outer concrete pedestal
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.r - 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Dark photovoltaic absorber core
+        ctx.fillStyle = obj.lit ? "#065f46" : "#0f172a";
+        ctx.beginPath();
+        ctx.arc(0, 0, obj.r - 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Copper sensor crosshair
+        ctx.strokeStyle = obj.lit ? "#6ee7b7" : "#d97706";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-7, 0);
+        ctx.lineTo(7, 0);
+        ctx.moveTo(0, -7);
+        ctx.lineTo(0, 7);
+        ctx.stroke();
+
+        // Inner aperture node
+        ctx.fillStyle = obj.lit ? "#fef08a" : "#334155";
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Live charge progress arc & target-detection lock reticle for all reactive targets
+      if (obj.heat > 0.02 || obj.incidentEnergy > 0) {
+        const arcR = obj.r + 6;
+        ctx.strokeStyle = obj.lit ? "#34d399" : "#fde047";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, arcR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * obj.heat);
+        ctx.stroke();
+      }
+
+      // Rotating dashed target-detection lock brackets when actively detecting a beam
+      if (obj.incidentEnergy > 0 || obj.id === this.highlightedTargetId) {
+        ctx.save();
+        ctx.rotate(time * 1.4);
+        const br = obj.r + 11;
+        ctx.strokeStyle = obj.lit ? "rgba(52, 211, 153, 0.9)" : "rgba(253, 224, 71, 0.85)";
+        ctx.lineWidth = 1.8;
+        for (let i = 0; i < 4; i++) {
+          const a = (i * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, br, a - 0.28, a + 0.28);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // Compact live wattage / lock label for Solar Receivers
+      if (obj.kind === "receiver" && (obj.incidentEnergy > 0 || obj.lit)) {
+        const watts = Math.round(obj.incidentEnergy * 1000);
+        const text = obj.lit ? `LOCK · ${watts}W` : `${Math.round(obj.heat * 100)}%`;
+        ctx.font = "700 9px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        const tw = ctx.measureText(text).width;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(-tw / 2 - 5, obj.r + 9, tw + 10, 14, 3);
+        ctx.fill();
+        ctx.fillStyle = obj.lit ? "#6ee7b7" : "#fef08a";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, 0, obj.r + 16);
       }
 
       ctx.restore();

@@ -21,6 +21,7 @@ window.addEventListener("DOMContentLoaded", () => {
     sunElSlider: document.getElementById("sun-el-slider"),
     sunElValue: document.getElementById("sun-el-value"),
     sunAutoBtn: document.getElementById("sun-auto-btn"),
+    targetList: document.getElementById("target-list"),
     overlay: document.getElementById("overlay"),
     overlayTitle: document.getElementById("overlay-title"),
     overlayMessage: document.getElementById("overlay-message"),

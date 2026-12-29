@@ -152,6 +152,64 @@ body {
   accent-color: #fbbf24;
 }
 
+.target-bar {
+  border-color: rgba(52, 211, 153, 0.28);
+  background: rgba(18, 36, 38, 0.9);
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.target-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.target-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.55);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.target-pill .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #64748b;
+}
+
+.target-pill.acquiring {
+  border-color: rgba(250, 204, 21, 0.65);
+  color: #fef08a;
+}
+
+.target-pill.acquiring .dot {
+  background: #facc15;
+}
+
+.target-pill.locked {
+  border-color: rgba(52, 211, 153, 0.75);
+  background: rgba(6, 95, 70, 0.45);
+  color: #a7f3d0;
+}
+
+.target-pill.locked .dot {
+  background: #34d399;
+}
+
+.target-pill.active {
+  box-shadow: 0 0 0 1.5px #fef08a;
+}
+
 .canvas-container {
   position: relative;
   width: 100%;

@@ -27,6 +27,7 @@ class Game {
     this.spawnCollectible();
     this.updateHUD();
     this.syncReflectorUI();
+    this.syncTargetUI();
     this.render();
     this.startLoop();
   }
@@ -296,6 +297,34 @@ class Game {
     };
   }
 
+  syncTargetUI() {
+    if (!this.ui.targetList) return;
+    const summary = this.optics.getTargetSummary();
+    this.ui.targetList.innerHTML = "";
+
+    for (const t of summary) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `target-pill ${t.lockState}`;
+      if (this.optics.highlightedTargetId === t.id) {
+        btn.classList.add("active");
+      }
+      const statusText =
+        t.lockState === "locked"
+          ? `${t.watts}W`
+          : t.lockState === "acquiring"
+            ? `${t.charge}%`
+            : "IDLE";
+      btn.innerHTML = `<span class="dot"></span>${t.label} <span>${statusText}</span>`;
+      btn.addEventListener("click", () => {
+        this.optics.highlightedTargetId =
+          this.optics.highlightedTargetId === t.id ? null : t.id;
+        this.syncTargetUI();
+      });
+      this.ui.targetList.appendChild(btn);
+    }
+  }
+
   update(dt) {
     this.elapsedTime += dt;
     this.world.update(dt);
@@ -303,6 +332,13 @@ class Game {
 
     if (this.optics.sunAuto) {
       this.syncReflectorUI();
+    }
+
+    // Periodically refresh target detection status pills (smooth & low overhead)
+    this.targetUiTimer = (this.targetUiTimer || 0) + dt;
+    if (this.targetUiTimer >= 0.16) {
+      this.targetUiTimer = 0;
+      this.syncTargetUI();
     }
 
     const optStats = this.optics.getStats();
