@@ -27,6 +27,7 @@ class Game {
     this.spawnCollectible();
     this.updateHUD();
     this.syncReflectorUI();
+    this.syncSwitchUI();
     this.syncTargetUI();
     this.render();
     this.startLoop();
@@ -117,6 +118,19 @@ class Game {
       }
     });
 
+    // Master reflector switches
+    this.ui.allOnBtn.addEventListener("click", () => {
+      this.optics.setAllReflectorsEnabled(true);
+      this.syncSwitchUI();
+      this.showToast("All reflector shutters OPEN");
+    });
+
+    this.ui.allOffBtn.addEventListener("click", () => {
+      this.optics.setAllReflectorsEnabled(false);
+      this.syncSwitchUI();
+      this.showToast("All reflector shutters CLOSED");
+    });
+
     // Directional sun controls
     this.ui.sunAzSlider.addEventListener("input", (event) => {
       this.optics.setSun(Number(event.target.value), this.optics.sunElevation);
@@ -166,11 +180,20 @@ class Game {
           return;
         }
 
+        // Shift + Left-Click toggles the reflector shutter switch ON/OFF
+        if (event.button === 0 && event.shiftKey) {
+          const on = this.optics.toggleReflectorEnabled(ref);
+          this.syncSwitchUI();
+          this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
+          return;
+        }
+
         // Left mouse button: drag to aim reflector azimuth
         if (event.button === 0) {
           this.draggingReflector = ref;
           this.dragMode = "aim";
           this.canvas.setPointerCapture(event.pointerId);
+          this.syncSwitchUI();
           return;
         }
       }
@@ -236,6 +259,7 @@ class Game {
         const ref = this.optics.cycleSelectedReflector();
         if (ref) {
           this.syncReflectorUI();
+          this.syncSwitchUI();
           this.showToast(`Selected ${ref.name}`);
         }
       } else if (key === " " && this.state === "playing") {
@@ -252,6 +276,13 @@ class Game {
         const ref = this.optics.getSelectedReflector();
         const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
         this.optics.rotateReflector(ref, step);
+      } else if (key === "x" && this.state === "playing") {
+        const ref = this.optics.getSelectedReflector();
+        if (ref) {
+          const on = this.optics.toggleReflectorEnabled(ref);
+          this.syncSwitchUI();
+          this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
+        }
       } else if ((key === "[" || key === "-") && this.state === "playing") {
         const ref = this.optics.getSelectedReflector();
         if (ref) {
@@ -284,6 +315,7 @@ class Game {
     this.showToast("Generated new braided delta");
     this.updateHUD();
     this.syncReflectorUI();
+    this.syncSwitchUI();
   }
 
   syncReflectorUI() {
@@ -325,6 +357,54 @@ class Game {
       y: margin + Math.random() * (this.height - margin * 2),
       r: 10,
     };
+  }
+
+  syncSwitchUI() {
+    if (!this.ui.switchList) return;
+    this.ui.switchList.innerHTML = "";
+
+    for (const ref of this.optics.reflectors) {
+      const card = document.createElement("div");
+      card.className = "dish-switch-card";
+      if (ref.id === this.optics.selectedId) card.classList.add("selected");
+      if (!ref.enabled) card.classList.add("off");
+
+      const nameBtn = document.createElement("button");
+      nameBtn.type = "button";
+      nameBtn.className = "dish-switch-name";
+      nameBtn.textContent = ref.name.replace(" Dish", "");
+      nameBtn.title = `Select ${ref.name}`;
+      nameBtn.addEventListener("click", () => {
+        this.optics.selectedId = ref.id;
+        this.syncReflectorUI();
+        this.syncSwitchUI();
+      });
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = `toggle-switch${ref.enabled ? " on" : ""}`;
+      toggleBtn.title = `Toggle ${ref.name} shutter (X or Shift+Click)`;
+      toggleBtn.setAttribute("aria-pressed", String(ref.enabled));
+      toggleBtn.addEventListener("click", () => {
+        const on = this.optics.toggleReflectorEnabled(ref);
+        this.syncSwitchUI();
+        this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
+      });
+
+      const modeBtn = document.createElement("button");
+      modeBtn.type = "button";
+      modeBtn.className = `mode-switch${ref.autoTrack ? " auto" : ""}`;
+      modeBtn.textContent = ref.autoTrack ? "AUTO" : "MAN";
+      modeBtn.title = `Toggle ${ref.name} Auto-Track mode`;
+      modeBtn.addEventListener("click", () => {
+        const auto = this.optics.toggleReflectorAutoTrack(ref);
+        this.syncSwitchUI();
+        this.showToast(`${ref.name}: ${auto ? "AUTO-TRACK" : "MANUAL"}`);
+      });
+
+      card.append(nameBtn, toggleBtn, modeBtn);
+      this.ui.switchList.appendChild(card);
+    }
   }
 
   syncTargetUI() {

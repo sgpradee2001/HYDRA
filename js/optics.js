@@ -76,6 +76,8 @@ class OpticsSystem {
         baseBeamLength: 360,
         beamLength: 360,
         power: 1,
+        enabled: true,
+        autoTrack: false,
       },
       {
         id: "r2",
@@ -90,6 +92,8 @@ class OpticsSystem {
         baseBeamLength: 360,
         beamLength: 350,
         power: 0.96,
+        enabled: true,
+        autoTrack: false,
       },
       {
         id: "r3",
@@ -104,6 +108,8 @@ class OpticsSystem {
         baseBeamLength: 340,
         beamLength: 320,
         power: 0.88,
+        enabled: true,
+        autoTrack: false,
       },
       {
         id: "r4",
@@ -118,6 +124,8 @@ class OpticsSystem {
         baseBeamLength: 340,
         beamLength: 320,
         power: 0.88,
+        enabled: true,
+        autoTrack: false,
       },
     ];
 
@@ -272,6 +280,37 @@ class OpticsSystem {
     // Lower tilt projects farther horizontally; steeper tilt focuses closer
     const reachScale = 0.55 + Math.cos(((ref.tilt - 10) / 70) * (Math.PI * 0.42)) * 0.55;
     ref.beamLength = Math.round(ref.baseBeamLength * reachScale);
+  }
+
+  toggleReflectorEnabled(ref) {
+    if (!ref) return false;
+    ref.enabled = !ref.enabled;
+    return ref.enabled;
+  }
+
+  setAllReflectorsEnabled(enabled) {
+    for (const ref of this.reflectors) {
+      ref.enabled = Boolean(enabled);
+    }
+  }
+
+  toggleReflectorAutoTrack(ref) {
+    if (!ref) return false;
+    ref.autoTrack = !ref.autoTrack;
+    return ref.autoTrack;
+  }
+
+  getNearestObjectTo(x, y) {
+    let best = null;
+    let bestDist = Infinity;
+    for (const obj of this.objects) {
+      const d = Math.hypot(obj.x - x, obj.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = obj;
+      }
+    }
+    return best;
   }
 
   getReflectorAt(x, y) {
@@ -515,8 +554,9 @@ class OpticsSystem {
 
     let best = null;
 
-    // Check intersections with other parabolic reflectors
+    // Check intersections with other active parabolic reflectors
     for (const ref of this.reflectors) {
+      if (!ref.enabled) continue;
       if (bounce === 0 && ref.id === sourceId) continue;
       const hit = this.intersectRayReflector(ox, oy, ux, uy, ref, bounce === 0 ? 18 : 10);
       if (hit && hit.t <= maxDist && (!best || hit.t < best.t)) {
@@ -634,7 +674,23 @@ class OpticsSystem {
     }
 
     for (const ref of this.reflectors) {
+      if (ref.enabled && ref.autoTrack) {
+        // Automatically match sun elevation & smoothly track highlighted (or nearest) target
+        this.setReflectorTilt(ref, this.sunElevation);
+        const target =
+          (this.highlightedTargetId &&
+            this.objects.find((o) => o.id === this.highlightedTargetId)) ||
+          this.getNearestObjectTo(ref.x, ref.y);
+        if (target) {
+          const desired = Math.atan2(target.y - ref.y, target.x - ref.x);
+          const diff = Math.atan2(Math.sin(desired - ref.angle), Math.cos(desired - ref.angle));
+          ref.angle += diff * Math.min(1, dt * 4.2);
+        }
+      }
+
       this.recomputeReflectorOptics(ref);
+      if (!ref.enabled) continue;
+
       const startX = ref.x;
       const startY = ref.y;
       const dx = Math.cos(ref.angle);
@@ -968,9 +1024,15 @@ class OpticsSystem {
       ctx.setLineDash([]);
     }
 
-    ctx.fillStyle = "#475569";
-    ctx.strokeStyle = isSelected ? "#fef08a" : "#94a3b8";
-    ctx.lineWidth = isSelected ? 2.5 : 1.5;
+    ctx.fillStyle = ref.enabled ? "#475569" : "#27303c";
+    ctx.strokeStyle = !ref.enabled
+      ? "#ef4444"
+      : isSelected
+        ? "#fef08a"
+        : ref.autoTrack
+          ? "#38bdf8"
+          : "#94a3b8";
+    ctx.lineWidth = isSelected ? 2.5 : 1.7;
     ctx.beginPath();
     ctx.arc(0, 0, 17, 0, Math.PI * 2);
     ctx.fill();
@@ -979,42 +1041,40 @@ class OpticsSystem {
     // Rotate local frame so +X is the reflector optical axis
     ctx.rotate(ref.angle);
 
-    // Real law-of-reflection rays from the incoming directional sunbeam off the parabola
-    const sun = this.getSunVector();
-    const cosA = Math.cos(ref.angle);
-    const sinA = Math.sin(ref.angle);
-    // Transform incoming sun ray direction into dish local frame
-    const lsx = sun.x * cosA + sun.y * sinA;
-    const lsy = -sun.x * sinA + sun.y * cosA;
-    ctx.strokeStyle = `rgba(253, 224, 71, ${0.26 + 0.3 * power})`;
-    ctx.lineWidth = 1.25;
-    for (const frac of [-0.75, -0.38, 0.38, 0.75]) {
-      const py = halfA * frac;
-      const px = -d + (py * py) / (4 * focalLength);
-      // Exact parabola inward mirror normal at (px, py)
-      let nx = 1;
-      let ny = -py / (2 * focalLength);
-      const nLen = Math.hypot(nx, ny) || 1;
-      nx /= nLen;
-      ny /= nLen;
+    // Real law-of-reflection rays (only when shutter switch is ON)
+    if (ref.enabled) {
+      const sun = this.getSunVector();
+      const cosA = Math.cos(ref.angle);
+      const sinA = Math.sin(ref.angle);
+      const lsx = sun.x * cosA + sun.y * sinA;
+      const lsy = -sun.x * sinA + sun.y * cosA;
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.26 + 0.3 * power})`;
+      ctx.lineWidth = 1.25;
+      for (const frac of [-0.75, -0.38, 0.38, 0.75]) {
+        const py = halfA * frac;
+        const px = -d + (py * py) / (4 * focalLength);
+        let nx = 1;
+        let ny = -py / (2 * focalLength);
+        const nLen = Math.hypot(nx, ny) || 1;
+        nx /= nLen;
+        ny /= nLen;
 
-      // Incoming ray travels along (lsx, lsy); reflect only if hitting mirror front
-      const dot = lsx * nx + lsy * ny;
-      ctx.beginPath();
-      ctx.moveTo(px - lsx * 26, py - lsy * 26);
-      ctx.lineTo(px, py);
-      if (dot < 0) {
-        const refRay = this.reflectVector(lsx, lsy, nx, ny);
-        ctx.lineTo(px + refRay.x * 28, py + refRay.y * 28);
-      } else {
-        // Fallback coaxial focal convergence preview
-        ctx.lineTo(focalLength - d, 0);
+        const dot = lsx * nx + lsy * ny;
+        ctx.beginPath();
+        ctx.moveTo(px - lsx * 26, py - lsy * 26);
+        ctx.lineTo(px, py);
+        if (dot < 0) {
+          const refRay = this.reflectVector(lsx, lsy, nx, ny);
+          ctx.lineTo(px + refRay.x * 28, py + refRay.y * 28);
+        } else {
+          ctx.lineTo(focalLength - d, 0);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
 
     // Backing structural frame of the parabolic dish
-    ctx.strokeStyle = "#64748b";
+    ctx.strokeStyle = ref.enabled ? "#64748b" : "#334155";
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
     ctx.beginPath();
@@ -1022,17 +1082,33 @@ class OpticsSystem {
     ctx.quadraticCurveTo(-d * 2, 0, 0, halfA);
     ctx.stroke();
 
-    // Bright metallic parabolic mirror curve
-    const dishGrad = ctx.createLinearGradient(0, -halfA, 0, halfA);
-    dishGrad.addColorStop(0, "#cbd5e1");
-    dishGrad.addColorStop(0.45, "#f8fafc");
-    dishGrad.addColorStop(1, "#94a3b8");
-    ctx.strokeStyle = dishGrad;
+    // Bright metallic parabolic mirror curve (dark closed shutter when OFF)
+    if (ref.enabled) {
+      const dishGrad = ctx.createLinearGradient(0, -halfA, 0, halfA);
+      dishGrad.addColorStop(0, "#cbd5e1");
+      dishGrad.addColorStop(0.45, "#f8fafc");
+      dishGrad.addColorStop(1, "#94a3b8");
+      ctx.strokeStyle = dishGrad;
+    } else {
+      ctx.strokeStyle = "#475569";
+    }
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(0, -halfA);
     ctx.quadraticCurveTo(-d * 2, 0, 0, halfA);
     ctx.stroke();
+
+    // Closed louver slats indicator when switched OFF
+    if (!ref.enabled) {
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.65)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-4, -halfA * 0.6);
+      ctx.lineTo(4, halfA * 0.6);
+      ctx.moveTo(4, -halfA * 0.6);
+      ctx.lineTo(-4, halfA * 0.6);
+      ctx.stroke();
+    }
 
     // Focal receiver tripod struts
     const fx = focalLength - d;
@@ -1046,11 +1122,11 @@ class OpticsSystem {
     ctx.stroke();
 
     // Glowing focal receiver node
-    ctx.fillStyle = "#fef08a";
-    ctx.strokeStyle = power > 0.8 ? "#ca8a04" : "#94a3b8";
+    ctx.fillStyle = ref.enabled ? "#fef08a" : "#475569";
+    ctx.strokeStyle = ref.enabled && power > 0.8 ? "#ca8a04" : "#64748b";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(fx, 0, 3.8 + power * 1.4, 0, Math.PI * 2);
+    ctx.arc(fx, 0, ref.enabled ? 3.8 + power * 1.4 : 3.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
