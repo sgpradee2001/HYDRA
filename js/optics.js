@@ -4,10 +4,11 @@ class OpticsSystem {
     this.height = height;
     // Incoming parallel sunlight angle (from top-left/west-southwest)
     this.sunAngle = Math.PI * 0.22;
+    this.optimalTilt = 42;
     this.reflectors = [];
     this.objects = [];
     this.props = [];
-    this.selectedId = null;
+    this.selectedId = "r1";
 
     this.populate();
   }
@@ -19,11 +20,14 @@ class OpticsSystem {
         name: "North Dish",
         x: 280,
         y: 235,
-        angle: -0.36, // Aimed roughly toward cistern / beacon
+        angle: -0.36, // Azimuth aim toward cistern / beacon
+        tilt: 42, // Elevation tilt in degrees (10 - 80)
         aperture: 48,
         depth: 15,
         radius: 28,
-        beamLength: 320,
+        baseBeamLength: 360,
+        beamLength: 360,
+        power: 1,
       },
       {
         id: "r2",
@@ -31,10 +35,13 @@ class OpticsSystem {
         x: 615,
         y: 350,
         angle: -2.05,
+        tilt: 38,
         aperture: 48,
         depth: 15,
         radius: 28,
-        beamLength: 320,
+        baseBeamLength: 360,
+        beamLength: 350,
+        power: 0.96,
       },
       {
         id: "r3",
@@ -42,10 +49,13 @@ class OpticsSystem {
         x: 330,
         y: 530,
         angle: -0.68,
+        tilt: 50,
         aperture: 44,
         depth: 14,
         radius: 26,
-        beamLength: 300,
+        baseBeamLength: 340,
+        beamLength: 320,
+        power: 0.88,
       },
       {
         id: "r4",
@@ -53,10 +63,13 @@ class OpticsSystem {
         x: 720,
         y: 225,
         angle: 0.78,
+        tilt: 34,
         aperture: 44,
         depth: 14,
         radius: 26,
-        beamLength: 300,
+        baseBeamLength: 340,
+        beamLength: 320,
+        power: 0.88,
       },
     ];
 
@@ -119,6 +132,38 @@ class OpticsSystem {
     ];
   }
 
+  getSelectedReflector() {
+    return this.reflectors.find((r) => r.id === this.selectedId) || this.reflectors[0] || null;
+  }
+
+  cycleSelectedReflector() {
+    if (this.reflectors.length === 0) return null;
+    const idx = this.reflectors.findIndex((r) => r.id === this.selectedId);
+    const next = this.reflectors[(idx + 1) % this.reflectors.length];
+    this.selectedId = next.id;
+    return next;
+  }
+
+  setReflectorTilt(ref, tiltDeg) {
+    if (!ref) return;
+    ref.tilt = Math.max(10, Math.min(80, Math.round(tiltDeg)));
+    this.recomputeReflectorOptics(ref);
+  }
+
+  adjustReflectorTilt(ref, deltaDeg) {
+    if (!ref) return;
+    this.setReflectorTilt(ref, ref.tilt + deltaDeg);
+  }
+
+  recomputeReflectorOptics(ref) {
+    // Cosine-falloff efficiency relative to optimal sun elevation angle (42 deg)
+    const diff = Math.abs(ref.tilt - this.optimalTilt);
+    ref.power = Math.max(0.25, Math.min(1, 1 - diff / 58));
+    // Lower tilt sends beam farther horizontally; steeper tilt concentrates closer
+    const reachScale = 0.55 + Math.cos(((ref.tilt - 10) / 70) * (Math.PI * 0.42)) * 0.55;
+    ref.beamLength = Math.round(ref.baseBeamLength * reachScale);
+  }
+
   getReflectorAt(x, y) {
     for (const ref of this.reflectors) {
       if (Math.hypot(x - ref.x, y - ref.y) <= ref.radius + 8) {
@@ -130,6 +175,11 @@ class OpticsSystem {
 
   aimReflectorToward(ref, tx, ty) {
     ref.angle = Math.atan2(ty - ref.y, tx - ref.x);
+  }
+
+  rotateReflector(ref, deltaAngle) {
+    if (!ref) return;
+    ref.angle += deltaAngle;
   }
 
   rotateNearestReflector(x, y, deltaAngle = Math.PI / 12, maxDist = 90) {
@@ -167,11 +217,12 @@ class OpticsSystem {
   }
 
   update(dt) {
-    // Reset per-frame hits
-    const hits = new Map();
-    for (const obj of this.objects) hits.set(obj.id, 0);
+    // Reset per-frame hits (weighted by each reflector's tilt focus power)
+    const hitPower = new Map();
+    for (const obj of this.objects) hitPower.set(obj.id, 0);
 
     for (const ref of this.reflectors) {
+      this.recomputeReflectorOptics(ref);
       const startX = ref.x;
       const startY = ref.y;
       const endX = ref.x + Math.cos(ref.angle) * ref.beamLength;
@@ -194,15 +245,15 @@ class OpticsSystem {
       ref.currentBeamLength = closestHit ? closestDist : ref.beamLength;
       ref.hitObjectId = closestHit ? closestHit.id : null;
       if (closestHit) {
-        hits.set(closestHit.id, (hits.get(closestHit.id) || 0) + 1);
+        hitPower.set(closestHit.id, (hitPower.get(closestHit.id) || 0) + ref.power);
       }
     }
 
-    // Smoothly charge / cool down target objects
+    // Smoothly charge / cool down target objects scaled by tilt focus power
     for (const obj of this.objects) {
-      const isHit = (hits.get(obj.id) || 0) > 0;
-      if (isHit) {
-        obj.heat = Math.min(1, obj.heat + dt * 1.4);
+      const incoming = hitPower.get(obj.id) || 0;
+      if (incoming > 0) {
+        obj.heat = Math.min(1, obj.heat + dt * 1.45 * incoming);
       } else {
         obj.heat = Math.max(0, obj.heat - dt * 0.55);
       }
@@ -393,9 +444,12 @@ class OpticsSystem {
 
   drawReflector(ctx, ref, time) {
     const halfA = ref.aperture / 2;
-    const d = ref.depth;
+    // Perspective tilt compression: steeper tilt narrows apparent dish curvature
+    const tiltRatio = Math.max(0.38, Math.cos((ref.tilt * Math.PI) / 180));
+    const d = ref.depth * (0.65 + 0.55 * tiltRatio);
+    const power = ref.power || 1;
     // Exact parabolic focal length: f = y^2 / (4x)
-    const focalLength = (halfA * halfA) / (4 * d);
+    const focalLength = (halfA * halfA) / (4 * Math.max(6, d));
     const isSelected = this.selectedId === ref.id;
     const beamLen = ref.currentBeamLength || ref.beamLength;
 
@@ -407,12 +461,12 @@ class OpticsSystem {
     ctx.rotate(ref.angle);
     const shimmer = 0.78 + 0.22 * Math.sin(time * 9 + ref.x);
     const beamGrad = ctx.createLinearGradient(focalLength - 6, 0, beamLen, 0);
-    beamGrad.addColorStop(0, `rgba(254, 240, 138, ${0.75 * shimmer})`);
-    beamGrad.addColorStop(0.5, `rgba(251, 191, 36, ${0.38 * shimmer})`);
-    beamGrad.addColorStop(1, "rgba(251, 191, 36, 0.08)");
+    beamGrad.addColorStop(0, `rgba(254, 240, 138, ${0.8 * power * shimmer})`);
+    beamGrad.addColorStop(0.5, `rgba(251, 191, 36, ${0.42 * power * shimmer})`);
+    beamGrad.addColorStop(1, "rgba(251, 191, 36, 0.06)");
 
     ctx.strokeStyle = beamGrad;
-    ctx.lineWidth = ref.hitObjectId ? 7 : 5;
+    ctx.lineWidth = (ref.hitObjectId ? 7.5 : 5) * (0.65 + 0.5 * power);
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(focalLength - 6, 0);
@@ -420,13 +474,24 @@ class OpticsSystem {
     ctx.stroke();
 
     // Inner white-hot core ray
-    ctx.strokeStyle = `rgba(255, 255, 240, ${0.65 * shimmer})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `rgba(255, 255, 240, ${0.7 * power * shimmer})`;
+    ctx.lineWidth = 2.2 * (0.6 + 0.4 * power);
     ctx.beginPath();
     ctx.moveTo(focalLength - 6, 0);
     ctx.lineTo(beamLen, 0);
     ctx.stroke();
     ctx.restore();
+
+    // Selection halo ring
+    if (isSelected) {
+      ctx.strokeStyle = "rgba(254, 240, 138, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     // Stone turntable plinth shadow & base
     ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
@@ -446,16 +511,14 @@ class OpticsSystem {
     ctx.rotate(ref.angle);
 
     // Incoming parallel rays reflecting off the parabola into the focus
-    ctx.strokeStyle = "rgba(253, 224, 71, 0.42)";
+    ctx.strokeStyle = `rgba(253, 224, 71, ${0.22 + 0.32 * power})`;
     ctx.lineWidth = 1.2;
     for (const frac of [-0.75, -0.38, 0.38, 0.75]) {
       const py = halfA * frac;
       const px = -d + (py * py) / (4 * focalLength);
-      // Incoming parallel ray
       ctx.beginPath();
       ctx.moveTo(px + 34, py);
       ctx.lineTo(px, py);
-      // Reflected ray directly into focal point (focalLength - d, 0)
       ctx.lineTo(focalLength - d, 0);
       ctx.stroke();
     }
@@ -465,8 +528,8 @@ class OpticsSystem {
     ctx.lineWidth = 7;
     ctx.lineCap = "round";
     ctx.beginPath();
-    ctx.moveTo(-d + d, -halfA);
-    ctx.quadraticCurveTo(-d - d, 0, -d + d, halfA);
+    ctx.moveTo(0, -halfA);
+    ctx.quadraticCurveTo(-d * 2, 0, 0, halfA);
     ctx.stroke();
 
     // Bright metallic parabolic mirror curve
@@ -477,8 +540,8 @@ class OpticsSystem {
     ctx.strokeStyle = dishGrad;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(-d + d, -halfA);
-    ctx.quadraticCurveTo(-d - d, 0, -d + d, halfA);
+    ctx.moveTo(0, -halfA);
+    ctx.quadraticCurveTo(-d * 2, 0, 0, halfA);
     ctx.stroke();
 
     // Focal receiver tripod struts
@@ -494,14 +557,37 @@ class OpticsSystem {
 
     // Glowing focal receiver node
     ctx.fillStyle = "#fef08a";
-    ctx.strokeStyle = "#ca8a04";
+    ctx.strokeStyle = power > 0.8 ? "#ca8a04" : "#94a3b8";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(fx, 0, 4.5, 0, Math.PI * 2);
+    ctx.arc(fx, 0, 3.8 + power * 1.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.restore();
+
+    // On-canvas tilt & efficiency badge for selected reflector
+    if (isSelected) {
+      const pct = Math.round(power * 100);
+      const label = `${ref.tilt}° · ${pct}%`;
+      ctx.save();
+      ctx.font = "600 10px system-ui, sans-serif";
+      const tw = ctx.measureText(label).width;
+      const bx = ref.x - tw / 2 - 6;
+      const by = ref.y + 24;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+      ctx.strokeStyle = power > 0.8 ? "#facc15" : "#64748b";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, tw + 12, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#fef9c3";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, ref.x, by + 8);
+      ctx.restore();
+    }
   }
 
   render(ctx, time) {

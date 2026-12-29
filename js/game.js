@@ -15,6 +15,8 @@ class Game {
     this.buoys = 0;
     this.collectible = null;
     this.draggingReflector = null;
+    this.dragMode = null; // "aim" | "tilt"
+    this.dragLastY = 0;
     this.lastLitCount = -1;
     this.elapsedTime = 0;
     this.lastTime = 0;
@@ -24,6 +26,7 @@ class Game {
     this.bindEvents();
     this.spawnCollectible();
     this.updateHUD();
+    this.syncReflectorUI();
     this.render();
     this.startLoop();
   }
@@ -53,38 +56,128 @@ class Game {
       this.regenerateDelta();
     });
 
+    // Reflector control bar actions
+    this.ui.dishNextBtn.addEventListener("click", () => {
+      const ref = this.optics.cycleSelectedReflector();
+      if (ref) {
+        this.syncReflectorUI();
+        this.showToast(`Selected ${ref.name}`);
+      }
+    });
+
+    this.ui.tiltSlider.addEventListener("input", (event) => {
+      const ref = this.optics.getSelectedReflector();
+      if (!ref) return;
+      this.optics.setReflectorTilt(ref, Number(event.target.value));
+      this.syncReflectorUI();
+    });
+
+    this.ui.tiltOptimalBtn.addEventListener("click", () => {
+      const ref = this.optics.getSelectedReflector();
+      if (!ref) return;
+      this.optics.setReflectorTilt(ref, this.optics.optimalTilt);
+      this.syncReflectorUI();
+      this.showToast(`${ref.name} tilt reset to ${this.optics.optimalTilt}°`);
+    });
+
+    this.ui.aimCcwBtn.addEventListener("click", () => {
+      const ref = this.optics.getSelectedReflector();
+      this.optics.rotateReflector(ref, -Math.PI / 18);
+    });
+
+    this.ui.aimCwBtn.addEventListener("click", () => {
+      const ref = this.optics.getSelectedReflector();
+      this.optics.rotateReflector(ref, Math.PI / 18);
+    });
+
+    // Suppress context menu so Right-Click / Drag can control reflector tilt
+    this.canvas.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+    });
+
     this.canvas.addEventListener("pointerdown", (event) => {
       if (this.state !== "playing") return;
       const { x, y } = this.getCanvasCoords(event);
 
       const ref = this.optics.getReflectorAt(x, y);
       if (ref) {
-        this.draggingReflector = ref;
         this.optics.selectedId = ref.id;
-        this.canvas.setPointerCapture(event.pointerId);
-        return;
+        this.syncReflectorUI();
+
+        // Middle mouse button: reset tilt to optimal angle
+        if (event.button === 1) {
+          event.preventDefault();
+          this.optics.setReflectorTilt(ref, this.optics.optimalTilt);
+          this.syncReflectorUI();
+          this.showToast(`${ref.name} tilt reset to ${this.optics.optimalTilt}°`);
+          return;
+        }
+
+        // Right mouse button: drag vertically to adjust tilt
+        if (event.button === 2) {
+          this.draggingReflector = ref;
+          this.dragMode = "tilt";
+          this.dragLastY = y;
+          this.canvas.setPointerCapture(event.pointerId);
+          return;
+        }
+
+        // Left mouse button: drag to aim reflector azimuth
+        if (event.button === 0) {
+          this.draggingReflector = ref;
+          this.dragMode = "aim";
+          this.canvas.setPointerCapture(event.pointerId);
+          return;
+        }
       }
 
-      const gate = this.world.toggleGateAt(x, y);
-      if (gate) {
-        this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
-        this.updateHUD();
+      if (event.button === 0) {
+        const gate = this.world.toggleGateAt(x, y);
+        if (gate) {
+          this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
+          this.updateHUD();
+        }
       }
     });
 
     this.canvas.addEventListener("pointermove", (event) => {
       if (!this.draggingReflector || this.state !== "playing") return;
       const { x, y } = this.getCanvasCoords(event);
-      this.optics.aimReflectorToward(this.draggingReflector, x, y);
+      if (this.dragMode === "aim") {
+        this.optics.aimReflectorToward(this.draggingReflector, x, y);
+      } else if (this.dragMode === "tilt") {
+        const dy = this.dragLastY - y;
+        this.dragLastY = y;
+        this.optics.adjustReflectorTilt(this.draggingReflector, dy * 0.45);
+        this.syncReflectorUI();
+      }
     });
 
     const releaseDrag = () => {
       if (this.draggingReflector) {
         this.draggingReflector = null;
+        this.dragMode = null;
       }
     };
     this.canvas.addEventListener("pointerup", releaseDrag);
     this.canvas.addEventListener("pointercancel", releaseDrag);
+
+    // Mouse wheel adjusts tilt of hovered or selected reflector
+    this.canvas.addEventListener(
+      "wheel",
+      (event) => {
+        if (this.state !== "playing") return;
+        event.preventDefault();
+        const { x, y } = this.getCanvasCoords(event);
+        const ref = this.optics.getReflectorAt(x, y) || this.optics.getSelectedReflector();
+        if (!ref) return;
+        this.optics.selectedId = ref.id;
+        const step = event.deltaY < 0 ? 3 : -3;
+        this.optics.adjustReflectorTilt(ref, step);
+        this.syncReflectorUI();
+      },
+      { passive: false }
+    );
 
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
@@ -92,16 +185,36 @@ class Game {
         this.togglePause();
       } else if (key === "r") {
         this.regenerateDelta();
+      } else if (key === "tab") {
+        event.preventDefault();
+        const ref = this.optics.cycleSelectedReflector();
+        if (ref) {
+          this.syncReflectorUI();
+          this.showToast(`Selected ${ref.name}`);
+        }
       } else if (key === " " && this.state === "playing") {
         const gate = this.world.toggleNearestGate(this.player.centerX, this.player.centerY);
         if (gate) {
           this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
           this.updateHUD();
         }
+      } else if (key === "q" && this.state === "playing") {
+        const ref = this.optics.getSelectedReflector();
+        this.optics.rotateReflector(ref, -Math.PI / 18);
       } else if (key === "e" && this.state === "playing") {
-        const ref = this.optics.rotateNearestReflector(this.player.centerX, this.player.centerY);
+        const ref = this.optics.getSelectedReflector();
+        this.optics.rotateReflector(ref, Math.PI / 18);
+      } else if ((key === "[" || key === "-") && this.state === "playing") {
+        const ref = this.optics.getSelectedReflector();
         if (ref) {
-          this.showToast(`Rotated ${ref.name}`);
+          this.optics.adjustReflectorTilt(ref, -3);
+          this.syncReflectorUI();
+        }
+      } else if ((key === "]" || key === "+" || key === "=") && this.state === "playing") {
+        const ref = this.optics.getSelectedReflector();
+        if (ref) {
+          this.optics.adjustReflectorTilt(ref, 3);
+          this.syncReflectorUI();
         }
       }
     });
@@ -122,6 +235,16 @@ class Game {
     this.spawnCollectible();
     this.showToast("Generated new braided delta");
     this.updateHUD();
+    this.syncReflectorUI();
+  }
+
+  syncReflectorUI() {
+    const ref = this.optics.getSelectedReflector();
+    if (!ref) return;
+    this.ui.dishName.textContent = ref.name;
+    this.ui.tiltSlider.value = String(ref.tilt);
+    this.ui.tiltValue.textContent = `${ref.tilt}°`;
+    this.ui.focusPower.textContent = `${Math.round((ref.power || 1) * 100)}%`;
   }
 
   togglePause() {

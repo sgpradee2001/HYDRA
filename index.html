@@ -21,6 +21,26 @@
       </div>
     </header>
 
+    <section class="reflector-bar" aria-label="Reflector controls">
+      <div class="reflector-label">
+        Dish: <strong id="dish-name">North Dish</strong>
+        <button id="dish-next-btn" class="mini-btn" type="button" title="Cycle reflector (Tab)">Next</button>
+      </div>
+      <div class="reflector-group">
+        <label for="tilt-slider">Tilt <span id="tilt-value">42°</span></label>
+        <input id="tilt-slider" type="range" min="10" max="80" value="42" />
+        <button id="tilt-optimal-btn" class="mini-btn" type="button" title="Reset tilt to optimal 42°">Opt 42°</button>
+      </div>
+      <div class="reflector-group">
+        <span>Aim</span>
+        <button id="aim-ccw-btn" class="mini-btn" type="button" title="Rotate counter-clockwise (Q)">↺</button>
+        <button id="aim-cw-btn" class="mini-btn" type="button" title="Rotate clockwise (E)">↻</button>
+      </div>
+      <div class="reflector-power">
+        Focus: <span id="focus-power">100%</span>
+      </div>
+    </section>
+
     <div class="canvas-container">
       <canvas id="game-canvas" width="960" height="600"></canvas>
 
@@ -36,10 +56,11 @@
 
     <footer class="controls-hint">
       <span>Sail: WASD / Arrows</span>
-      <span>Toggle Gate: Click / Space</span>
-      <span>Aim Reflector: Drag / E</span>
+      <span>Left-Drag Dish: Aim</span>
+      <span>Right-Drag / Wheel: Tilt</span>
+      <span>Mid-Click Dish: 42°</span>
+      <span>Gate: Click / Space</span>
       <span>New Delta: R</span>
-      <span>Pause: P / Esc</span>
     </footer>
   </main>
 
