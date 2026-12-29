@@ -7,22 +7,19 @@ class Game {
     this.width = canvas.width;
     this.height = canvas.height;
     this.input = new InputHandler();
-    this.player = new Player(
-      this.width / 2 - 18,
-      this.height / 2 - 18
-    );
+    this.world = new DeltaWorld(this.width, this.height);
+    this.player = new Player(160, 150);
 
-    this.state = "menu"; // "menu" | "playing" | "paused" | "gameover"
-    this.score = 0;
-    this.highScore = Number(localStorage.getItem("hydra_high_score") || 0);
+    this.state = "menu"; // "menu" | "playing" | "paused"
+    this.buoys = 0;
+    this.collectible = null;
+    this.elapsedTime = 0;
     this.lastTime = 0;
     this.rafId = null;
-
-    this.collectible = null;
-    this.hazards = [];
-    this.hazardTimer = 0;
+    this.toast = null;
 
     this.bindEvents();
+    this.spawnCollectible();
     this.updateHUD();
     this.render();
     this.startLoop();
@@ -41,32 +38,60 @@ class Game {
       this.togglePause();
     });
 
+    this.ui.regenBtn.addEventListener("click", () => {
+      this.regenerateDelta();
+    });
+
+    this.canvas.addEventListener("click", (event) => {
+      if (this.state !== "playing") return;
+      const rect = this.canvas.getBoundingClientRect();
+      const scaleX = this.width / rect.width;
+      const scaleY = this.height / rect.height;
+      const x = (event.clientX - rect.left) * scaleX;
+      const y = (event.clientY - rect.top) * scaleY;
+
+      const gate = this.world.toggleGateAt(x, y);
+      if (gate) {
+        this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
+        this.updateHUD();
+      }
+    });
+
     window.addEventListener("keydown", (event) => {
       const key = event.key.toLowerCase();
       if (key === "p" || key === "escape") {
         this.togglePause();
-      } else if (key === "r" && (this.state === "playing" || this.state === "gameover")) {
-        this.start();
+      } else if (key === "r") {
+        this.regenerateDelta();
+      } else if ((key === " " || key === "e") && this.state === "playing") {
+        const gate = this.world.toggleNearestGate(this.player.centerX, this.player.centerY);
+        if (gate) {
+          this.showToast(`${gate.name}: ${gate.open ? "OPEN" : "CLOSED"}`);
+          this.updateHUD();
+        }
       }
     });
   }
 
   start() {
     this.state = "playing";
-    this.score = 0;
-    this.hazards = [];
-    this.hazardTimer = 0;
-    this.player.reset(this.width / 2 - this.player.width / 2, this.height / 2 - this.player.height / 2);
-    this.spawnCollectible();
-    this.spawnHazard();
     this.hideOverlay();
+    this.updateHUD();
+  }
+
+  regenerateDelta() {
+    this.world = new DeltaWorld(this.width, this.height, Date.now());
+    this.buoys = 0;
+    this.player.reset(160, 150);
+    this.spawnCollectible();
+    this.showToast("Generated new braided delta");
     this.updateHUD();
   }
 
   togglePause() {
     if (this.state === "playing") {
       this.state = "paused";
-      this.showOverlay("Paused", "Take a breath. Resume when you're ready.", "Resume");
+      this.showOverlay("Paused", "Inspect the delta network or resume when ready.", "Resume");
     } else if (this.state === "paused") {
       this.state = "playing";
       this.lastTime = performance.now();
@@ -75,57 +100,28 @@ class Game {
     this.updateHUD();
   }
 
-  gameOver() {
-    this.state = "gameover";
-    if (this.score > this.highScore) {
-      this.highScore = this.score;
-      localStorage.setItem("hydra_high_score", String(this.highScore));
-    }
-    this.updateHUD();
-    this.showOverlay(
-      "Game Over",
-      `Final score: ${this.score}. Press Play or R to try again.`,
-      "Play Again"
-    );
+  showToast(message) {
+    this.toast = { message, timer: 1.8 };
   }
 
   spawnCollectible() {
-    const size = 20;
-    const margin = 30;
+    const margin = 65;
     this.collectible = {
-      x: margin + Math.random() * (this.width - size - margin * 2),
-      y: margin + Math.random() * (this.height - size - margin * 2),
-      width: size,
-      height: size,
-      color: "#facc15",
+      x: margin + Math.random() * (this.width - margin * 2),
+      y: margin + Math.random() * (this.height - margin * 2),
+      r: 10,
     };
   }
 
-  spawnHazard() {
-    const size = 28;
-    const fromLeft = Math.random() < 0.5;
-    const speed = 130 + Math.min(this.score * 6, 220);
-
-    this.hazards.push({
-      x: fromLeft ? -size : this.width + size,
-      y: Math.random() * (this.height - size),
-      width: size,
-      height: size,
-      vx: fromLeft ? speed : -speed,
-      color: "#f43f5e",
-    });
-  }
-
-  intersects(a, b) {
-    return (
-      a.x < b.x + b.width &&
-      a.x + a.width > b.x &&
-      a.y < b.y + b.height &&
-      a.y + a.height > b.y
-    );
-  }
-
   update(dt) {
+    this.elapsedTime += dt;
+    this.world.update(dt);
+
+    if (this.toast) {
+      this.toast.timer -= dt;
+      if (this.toast.timer <= 0) this.toast = null;
+    }
+
     if (this.state !== "playing") return;
 
     this.player.update(dt, this.input, {
@@ -133,85 +129,81 @@ class Game {
       height: this.height,
     });
 
-    // Collectible collision
-    if (this.collectible && this.intersects(this.player, this.collectible)) {
-      this.score += 1;
-      if (this.score > this.highScore) {
-        this.highScore = this.score;
-      }
-      this.spawnCollectible();
-      this.updateHUD();
-    }
-
-    // Spawn hazards periodically
-    this.hazardTimer += dt;
-    const spawnInterval = Math.max(0.6, 1.8 - this.score * 0.04);
-    if (this.hazardTimer >= spawnInterval) {
-      this.hazardTimer = 0;
-      this.spawnHazard();
-    }
-
-    // Update hazards
-    for (let i = this.hazards.length - 1; i >= 0; i--) {
-      const h = this.hazards[i];
-      h.x += h.vx * dt;
-
-      if (this.intersects(this.player, h)) {
-        this.gameOver();
-        return;
-      }
-
-      if (h.x < -h.width * 2 || h.x > this.width + h.width * 2) {
-        this.hazards.splice(i, 1);
+    if (this.collectible) {
+      const dist = Math.hypot(
+        this.player.centerX - this.collectible.x,
+        this.player.centerY - this.collectible.y
+      );
+      if (dist <= this.collectible.r + 16) {
+        this.buoys += 1;
+        this.spawnCollectible();
+        this.updateHUD();
       }
     }
   }
 
-  drawGrid() {
-    this.ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
-    this.ctx.lineWidth = 1;
-    const step = 40;
+  drawCollectible(ctx) {
+    if (!this.collectible) return;
+    const c = this.collectible;
+    const pulse = 0.5 + 0.5 * Math.sin(this.elapsedTime * 5);
 
-    for (let x = 0; x <= this.width; x += step) {
-      this.ctx.beginPath();
-      this.ctx.moveTo(x, 0);
-      this.ctx.lineTo(x, this.height);
-      this.ctx.stroke();
-    }
-    for (let y = 0; y <= this.height; y += step) {
-      this.ctx.beginPath();
-      this.ctx.moveTo(0, y);
-      this.ctx.lineTo(this.width, y);
-      this.ctx.stroke();
-    }
+    ctx.strokeStyle = `rgba(250, 204, 21, ${0.4 + pulse * 0.45})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.r + 4 + pulse * 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#facc15";
+    ctx.strokeStyle = "#854d0e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#fef9c3";
+    ctx.beginPath();
+    ctx.arc(c.x - 3, c.y - 3, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawToast(ctx) {
+    if (!this.toast) return;
+    const alpha = Math.min(1, this.toast.timer * 2);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = "600 13px system-ui, sans-serif";
+    const textWidth = ctx.measureText(this.toast.message).width;
+    const boxW = textWidth + 28;
+    const boxX = (this.width - boxW) / 2;
+    const boxY = 16;
+
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    ctx.strokeStyle = "rgba(56, 189, 248, 0.7)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, 30, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#f8fafc";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(this.toast.message, this.width / 2, boxY + 15);
+    ctx.restore();
   }
 
   render() {
     this.ctx.clearRect(0, 0, this.width, this.height);
-    this.drawGrid();
-
-    if (this.collectible) {
-      const c = this.collectible;
-      this.ctx.fillStyle = c.color;
-      this.ctx.beginPath();
-      this.ctx.arc(c.x + c.width / 2, c.y + c.height / 2, c.width / 2, 0, Math.PI * 2);
-      this.ctx.fill();
-    }
-
-    for (const h of this.hazards) {
-      this.ctx.fillStyle = h.color;
-      this.ctx.beginPath();
-      this.ctx.roundRect(h.x, h.y, h.width, h.height, 6);
-      this.ctx.fill();
-    }
-
+    this.world.render(this.ctx, this.elapsedTime);
+    this.drawCollectible(this.ctx);
     this.player.draw(this.ctx);
+    this.drawToast(this.ctx);
   }
 
   startLoop() {
     this.lastTime = performance.now();
     const tick = (now) => {
-      // Clamp dt to avoid huge jumps when switching browser tabs
       const dt = Math.min((now - this.lastTime) / 1000, 0.05);
       this.lastTime = now;
 
@@ -223,10 +215,12 @@ class Game {
   }
 
   updateHUD() {
-    this.ui.score.textContent = this.score;
-    this.ui.highScore.textContent = this.highScore;
+    const stats = this.world.getStats();
+    this.ui.irrigated.textContent = `${stats.irrigatedFields}/${stats.totalFields}`;
+    this.ui.gates.textContent = `${stats.openGates}/${stats.totalGates}`;
+    this.ui.buoys.textContent = this.buoys;
     this.ui.pauseBtn.textContent = this.state === "paused" ? "Resume" : "Pause";
-    this.ui.pauseBtn.disabled = this.state === "menu" || this.state === "gameover";
+    this.ui.pauseBtn.disabled = this.state === "menu";
   }
 
   showOverlay(title, message, buttonLabel) {

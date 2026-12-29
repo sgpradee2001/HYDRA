@@ -3,35 +3,46 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>2D Game Starter</title>
+  <title>Braided Delta — Aqueducts &amp; Canals</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <main class="game-wrapper">
     <header class="hud">
-      <div class="hud-item">Score: <span id="score">0</span></div>
-      <div class="hud-item">High: <span id="high-score">0</span></div>
-      <button id="pause-btn" class="hud-btn" type="button" aria-label="Pause or resume">Pause</button>
+      <div class="hud-stats">
+        <div class="hud-item">Irrigated: <span id="irrigated">0/0</span></div>
+        <div class="hud-item">Gates Open: <span id="gates">0/0</span></div>
+        <div class="hud-item">Buoys: <span id="buoys">0</span></div>
+      </div>
+      <div class="hud-actions">
+        <button id="regen-btn" class="hud-btn" type="button">New Delta</button>
+        <button id="pause-btn" class="hud-btn" type="button">Pause</button>
+      </div>
     </header>
 
     <div class="canvas-container">
-      <canvas id="game-canvas" width="800" height="500"></canvas>
+      <canvas id="game-canvas" width="960" height="600"></canvas>
 
       <div id="overlay" class="overlay visible">
-        <h1 id="overlay-title">2D Game Starter</h1>
-        <p id="overlay-message">Use WASD or Arrow keys to move. Collect stars and avoid red blocks.</p>
-        <button id="start-btn" class="primary-btn" type="button">Play</button>
+        <h1 id="overlay-title">Braided Delta</h1>
+        <p id="overlay-message">
+          Explore the braided river delta, elevated stone aqueducts, and irrigation canals.
+          Click sluice gates (or press Space / E near one) to redirect water to the fields.
+        </p>
+        <button id="start-btn" class="primary-btn" type="button">Explore</button>
       </div>
     </div>
 
     <footer class="controls-hint">
-      <span>Move: WASD / Arrows</span>
+      <span>Sail: WASD / Arrows</span>
+      <span>Toggle Gate: Click / Space / E</span>
+      <span>New Delta: R</span>
       <span>Pause: P / Esc</span>
-      <span>Restart: R</span>
     </footer>
   </main>
 
   <script src="js/input.js"></script>
+  <script src="js/world.js"></script>
   <script src="js/player.js"></script>
   <script src="js/game.js"></script>
   <script src="js/main.js"></script>

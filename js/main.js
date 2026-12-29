@@ -2,8 +2,10 @@ window.addEventListener("DOMContentLoaded", () => {
   const canvas = document.getElementById("game-canvas");
 
   const ui = {
-    score: document.getElementById("score"),
-    highScore: document.getElementById("high-score"),
+    irrigated: document.getElementById("irrigated"),
+    gates: document.getElementById("gates"),
+    buoys: document.getElementById("buoys"),
+    regenBtn: document.getElementById("regen-btn"),
     pauseBtn: document.getElementById("pause-btn"),
     overlay: document.getElementById("overlay"),
     overlayTitle: document.getElementById("overlay-title"),
