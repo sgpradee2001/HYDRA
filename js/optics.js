@@ -26,14 +26,28 @@ class OpticsSystem {
 
   seedSunStreaks() {
     this.sunStreaks = [];
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 16; i++) {
       this.sunStreaks.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height,
-        len: 120 + Math.random() * 180,
-        width: 18 + Math.random() * 34,
-        speed: 35 + Math.random() * 30,
-        alpha: 0.035 + Math.random() * 0.04,
+        len: 140 + Math.random() * 220,
+        width: 22 + Math.random() * 44,
+        speed: 32 + Math.random() * 34,
+        alpha: 0.04 + Math.random() * 0.05,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+
+    // Floating sunlit dust motes / golden bokeh drifting across the delta
+    this.motes = [];
+    for (let i = 0; i < 36; i++) {
+      this.motes.push({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        r: 1.0 + Math.random() * 2.1,
+        speed: 8 + Math.random() * 16,
+        phase: Math.random() * Math.PI * 2,
+        twinkleSpeed: 1.5 + Math.random() * 2.8,
       });
     }
   }
@@ -705,15 +719,26 @@ class OpticsSystem {
       this.optimalTilt = this.sunElevation;
     }
 
-    // Drift ambient directional sunbeam shafts
+    // Drift ambient directional sunbeam shafts & glowing dust motes
     const sun = this.getSunVector();
     for (const s of this.sunStreaks) {
       s.x += sun.x * s.speed * dt;
       s.y += sun.y * s.speed * dt;
-      if (s.x > this.width + 160) s.x -= this.width + 320;
-      if (s.x < -160) s.x += this.width + 320;
-      if (s.y > this.height + 160) s.y -= this.height + 320;
-      if (s.y < -160) s.y += this.height + 320;
+      if (s.x > this.width + 180) s.x -= this.width + 360;
+      if (s.x < -180) s.x += this.width + 360;
+      if (s.y > this.height + 180) s.y -= this.height + 360;
+      if (s.y < -180) s.y += this.height + 360;
+    }
+
+    if (this.motes) {
+      for (const m of this.motes) {
+        m.x += sun.x * m.speed * dt;
+        m.y += sun.y * m.speed * dt;
+        if (m.x > this.width + 20) m.x -= this.width + 40;
+        if (m.x < -20) m.x += this.width + 40;
+        if (m.y > this.height + 20) m.y -= this.height + 40;
+        if (m.y < -20) m.y += this.height + 40;
+      }
     }
 
     // Reset per-frame traced beams, flares, chains, and target heat accumulation
@@ -1251,7 +1276,8 @@ class OpticsSystem {
     ctx.fillStyle = wash;
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // Sweeping parallel directional sunbeam shafts
+    // Volumetric sweeping parallel directional sunbeam shafts (additive bloom)
+    ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
     for (const s of this.sunStreaks) {
       const grad = ctx.createLinearGradient(
@@ -1261,7 +1287,7 @@ class OpticsSystem {
         s.y + sun.y * (s.len / 2)
       );
       grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
-      grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${s.alpha * (0.7 + 0.5 * elevT)})`);
+      grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${s.alpha * (0.75 + 0.55 * elevT)})`);
       grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
       ctx.strokeStyle = grad;
       ctx.lineWidth = s.width;
@@ -1269,6 +1295,19 @@ class OpticsSystem {
       ctx.moveTo(s.x - sun.x * (s.len / 2), s.y - sun.y * (s.len / 2));
       ctx.lineTo(s.x + sun.x * (s.len / 2), s.y + sun.y * (s.len / 2));
       ctx.stroke();
+    }
+
+    // Twinkling golden sunlit dust motes
+    if (this.motes) {
+      const now = performance.now() / 1000;
+      for (const m of this.motes) {
+        const twinkle = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(now * m.twinkleSpeed + m.phase), 2);
+        const alpha = (0.16 + elevT * 0.16) * twinkle;
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -1339,75 +1378,128 @@ class OpticsSystem {
 
   drawTracedBeams(ctx, time) {
     ctx.save();
+    // Additive blending creates natural luminous bloom where beams cross & bounce
+    ctx.globalCompositeOperation = "lighter";
     ctx.lineCap = "round";
 
     for (const seg of this.beamSegments) {
-      const shimmer = 0.8 + 0.2 * Math.sin(time * 10 + seg.x1 * 0.05);
-      const outerW = Math.max(2.5, (4.5 + seg.energy * 4.5) * (seg.bounce === 0 ? 1 : 0.88));
-      const innerW = Math.max(1.2, 1.4 + seg.energy * 1.8);
+      const shimmer = 0.84 + 0.16 * Math.sin(time * 11 + seg.x1 * 0.04 + seg.bounce);
+      const energy = Math.min(1, seg.energy);
+      const scatterW = Math.max(10, (14 + energy * 12) * (seg.bounce === 0 ? 1 : 0.9));
+      const outerW = Math.max(4, (6 + energy * 5.5) * (seg.bounce === 0 ? 1 : 0.88));
+      const innerW = Math.max(1.4, 1.8 + energy * 2.1);
 
-      // Soft outer glow
+      const beamGrad = ctx.createLinearGradient(seg.x1, seg.y1, seg.x2, seg.y2);
+      beamGrad.addColorStop(0, seg.color);
+      beamGrad.addColorStop(0.7, seg.color);
+      beamGrad.addColorStop(1, "rgba(255, 250, 210, 0.35)");
+
+      // Pass 1: Wide atmospheric scatter bloom
       ctx.strokeStyle = seg.color;
-      ctx.globalAlpha = Math.min(0.85, (0.28 + seg.energy * 0.42) * shimmer);
+      ctx.globalAlpha = Math.min(0.24, (0.09 + energy * 0.14) * shimmer);
+      ctx.lineWidth = scatterW;
+      ctx.beginPath();
+      ctx.moveTo(seg.x1, seg.y1);
+      ctx.lineTo(seg.x2, seg.y2);
+      ctx.stroke();
+
+      // Pass 2: Radiant beam envelope
+      ctx.strokeStyle = beamGrad;
+      ctx.globalAlpha = Math.min(0.75, (0.28 + energy * 0.42) * shimmer);
       ctx.lineWidth = outerW;
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
 
-      // White-hot specular core
-      ctx.strokeStyle = "#fffff0";
-      ctx.globalAlpha = Math.min(0.95, (0.38 + seg.energy * 0.5) * shimmer);
+      // Pass 3: White-hot specular core
+      ctx.strokeStyle = "#fffff4";
+      ctx.globalAlpha = Math.min(0.96, (0.42 + energy * 0.52) * shimmer);
       ctx.lineWidth = innerW;
       ctx.beginPath();
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
 
-      // Animated energy pulse beads traveling along the beam direction
+      // Pass 4: Animated streaming light pulses traveling along the ray
       const segLen = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
-      const count = Math.max(1, Math.floor(segLen / 95));
+      const count = Math.max(1, Math.floor(segLen / 82));
       for (let i = 0; i < count; i++) {
-        const t = ((time * 0.85 + i / count + seg.bounce * 0.17) % 1);
+        const t = (time * 0.95 + i / count + seg.bounce * 0.19) % 1;
         const px = seg.x1 + (seg.x2 - seg.x1) * t;
         const py = seg.y1 + (seg.y2 - seg.y1) * t;
-        ctx.fillStyle = "#ffffff";
-        ctx.globalAlpha = 0.85 * seg.energy;
+
+        const orbR = 4.5 + energy * 3.5;
+        const orbGrad = ctx.createRadialGradient(px, py, 0.5, px, py, orbR);
+        orbGrad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+        orbGrad.addColorStop(0.5, seg.color);
+        orbGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+        ctx.globalAlpha = 0.85 * energy;
+        ctx.fillStyle = orbGrad;
         ctx.beginPath();
-        ctx.arc(px, py, 2.2 + seg.energy * 1.4, 0, Math.PI * 2);
+        ctx.arc(px, py, orbR, 0, Math.PI * 2);
         ctx.fill();
       }
     }
 
-    // Specular caustic impact flares & relay hop badges at every bounce point
+    // Specular caustic impact flares, concentric shimmer rings & 4-point starburst glints
     for (const f of this.hitFlares) {
-      const r = 7 + f.energy * 9 + Math.sin(time * 12 + f.x) * 2;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 9 + f.x * 0.1);
+      const r = 10 + f.energy * 12 + pulse * 4;
       const grad = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r);
-      grad.addColorStop(0, "rgba(255, 255, 245, 0.95)");
-      grad.addColorStop(0.45, f.color);
+      grad.addColorStop(0, "rgba(255, 255, 250, 0.98)");
+      grad.addColorStop(0.35, f.color);
       grad.addColorStop(1, "rgba(255, 255, 255, 0)");
-      ctx.globalAlpha = Math.min(0.95, 0.45 + f.energy * 0.5);
+      ctx.globalAlpha = Math.min(0.95, 0.52 + f.energy * 0.45);
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
       ctx.fill();
 
-      if (f.isRelay) {
-        ctx.globalAlpha = 0.92;
-        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
-        ctx.strokeStyle = "#fde047";
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.arc(f.x + 12, f.y - 12, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+      // Rotating 4-point lens flare starburst
+      ctx.save();
+      ctx.translate(f.x, f.y);
+      ctx.rotate(time * 0.9 + f.bounce);
+      ctx.strokeStyle = "rgba(255, 255, 240, 0.72)";
+      ctx.lineWidth = 1.4;
+      const starR = 8 + f.energy * 9 + pulse * 3;
+      ctx.beginPath();
+      ctx.moveTo(-starR, 0);
+      ctx.lineTo(starR, 0);
+      ctx.moveTo(0, -starR);
+      ctx.lineTo(0, starR);
+      ctx.stroke();
+      ctx.restore();
 
-        ctx.fillStyle = "#fef08a";
-        ctx.font = "700 8px system-ui, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(`#${f.bounce + 1}`, f.x + 12, f.y - 12);
-      }
+      // Expanding caustic shimmer ring
+      const ringT = (time * 1.3 + f.bounce * 0.35) % 1;
+      const ringR = 5 + ringT * (18 + f.energy * 12);
+      ctx.strokeStyle = f.color;
+      ctx.globalAlpha = (1 - ringT) * 0.55 * f.energy;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Switch back to normal compositing for crisp numbered relay hop badges
+    ctx.globalCompositeOperation = "source-over";
+    for (const f of this.hitFlares) {
+      if (!f.isRelay) continue;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+      ctx.strokeStyle = "#fde047";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(f.x + 13, f.y - 13, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fef08a";
+      ctx.font = "700 8px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`#${f.bounce + 1}`, f.x + 13, f.y - 13);
     }
 
     ctx.restore();
