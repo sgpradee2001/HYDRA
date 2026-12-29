@@ -9,6 +9,7 @@ class Game {
     this.input = new InputHandler();
     this.world = new DeltaWorld(this.width, this.height);
     this.optics = new OpticsSystem(this.width, this.height);
+    this.emp = new EMPSystem(this.width, this.height, this.optics);
     this.level1 = new Level1Puzzle(this.world, this.optics);
     this.level1.setup();
     this.player = new Player(160, 150);
@@ -59,6 +60,22 @@ class Game {
 
     this.ui.regenBtn.addEventListener("click", () => {
       this.regenerateDelta();
+    });
+
+    this.ui.empBtn.addEventListener("click", () => {
+      this.emp.triggerPulse(this.player.centerX, this.player.centerY);
+      this.showToast("EMP Pulse discharged!");
+    });
+
+    this.ui.empAutoBtn.addEventListener("click", () => {
+      this.emp.autoSurge = !this.emp.autoSurge;
+      this.ui.empAutoBtn.textContent = this.emp.autoSurge ? "EMP Auto: On" : "EMP Auto: Off";
+      this.ui.empAutoBtn.classList.toggle("active", this.emp.autoSurge);
+      this.showToast(
+        this.emp.autoSurge
+          ? "Environmental EMP surges enabled"
+          : "Environmental EMP surges paused"
+      );
     });
 
     this.ui.level1Btn.addEventListener("click", () => {
@@ -214,6 +231,10 @@ class Game {
 
         // Shift + Left-Click toggles the reflector shutter switch ON/OFF
         if (event.button === 0 && event.shiftKey) {
+          if (this.emp.isLocked(ref)) {
+            this.showToast(`${ref.name} is EMP-locked (${ref.empLockTimer.toFixed(1)}s)`);
+            return;
+          }
           const on = this.optics.toggleReflectorEnabled(ref);
           this.syncSwitchUI();
           this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
@@ -222,6 +243,10 @@ class Game {
 
         // Left mouse button: drag to aim reflector azimuth
         if (event.button === 0) {
+          if (this.emp.isLocked(ref)) {
+            this.showToast(`${ref.name} is EMP-locked (${ref.empLockTimer.toFixed(1)}s)`);
+            return;
+          }
           this.draggingReflector = ref;
           this.dragMode = "aim";
           this.canvas.setPointerCapture(event.pointerId);
@@ -308,9 +333,16 @@ class Game {
         const ref = this.optics.getSelectedReflector();
         const step = event.shiftKey ? (0.5 * Math.PI) / 180 : Math.PI / 18;
         this.optics.rotateReflector(ref, step);
+      } else if (key === "z" && this.state === "playing") {
+        this.emp.triggerPulse(this.player.centerX, this.player.centerY);
+        this.showToast("EMP Pulse discharged!");
       } else if (key === "x" && this.state === "playing") {
         const ref = this.optics.getSelectedReflector();
         if (ref) {
+          if (this.emp.isLocked(ref)) {
+            this.showToast(`${ref.name} is EMP-locked (${ref.empLockTimer.toFixed(1)}s)`);
+            return;
+          }
           const on = this.optics.toggleReflectorEnabled(ref);
           this.syncSwitchUI();
           this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
@@ -353,6 +385,7 @@ class Game {
   regenerateDelta() {
     this.world = new DeltaWorld(this.width, this.height, Date.now());
     this.optics = new OpticsSystem(this.width, this.height);
+    this.emp = new EMPSystem(this.width, this.height, this.optics);
     this.level1 = new Level1Puzzle(this.world, this.optics);
     this.level1.setup();
     this.lastLitCount = -1;
@@ -446,6 +479,8 @@ class Game {
       card.className = "dish-switch-card";
       if (ref.id === this.optics.selectedId) card.classList.add("selected");
       if (!ref.enabled) card.classList.add("off");
+      const locked = this.emp.isLocked(ref);
+      if (locked) card.classList.add("emp-locked");
 
       const nameBtn = document.createElement("button");
       nameBtn.type = "button";
@@ -461,9 +496,13 @@ class Game {
       const toggleBtn = document.createElement("button");
       toggleBtn.type = "button";
       toggleBtn.className = `toggle-switch${ref.enabled ? " on" : ""}`;
-      toggleBtn.title = `Toggle ${ref.name} shutter (X or Shift+Click)`;
+      toggleBtn.disabled = locked;
+      toggleBtn.title = locked
+        ? `${ref.name} switch locked by EMP`
+        : `Toggle ${ref.name} shutter (X or Shift+Click)`;
       toggleBtn.setAttribute("aria-pressed", String(ref.enabled));
       toggleBtn.addEventListener("click", () => {
+        if (this.emp.isLocked(ref)) return;
         const on = this.optics.toggleReflectorEnabled(ref);
         this.syncSwitchUI();
         this.showToast(`${ref.name}: ${on ? "ON" : "OFF"}`);
@@ -472,15 +511,25 @@ class Game {
       const modeBtn = document.createElement("button");
       modeBtn.type = "button";
       modeBtn.className = `mode-switch${ref.autoTrack ? " auto" : ""}`;
+      modeBtn.disabled = locked;
       modeBtn.textContent = ref.autoTrack ? "AUTO" : "MAN";
-      modeBtn.title = `Toggle ${ref.name} Auto-Track mode`;
+      modeBtn.title = locked
+        ? `${ref.name} mode locked by EMP`
+        : `Toggle ${ref.name} Auto-Track mode`;
       modeBtn.addEventListener("click", () => {
+        if (this.emp.isLocked(ref)) return;
         const auto = this.optics.toggleReflectorAutoTrack(ref);
         this.syncSwitchUI();
         this.showToast(`${ref.name}: ${auto ? "AUTO-TRACK" : "MANUAL"}`);
       });
 
       card.append(nameBtn, toggleBtn, modeBtn);
+      if (locked) {
+        const badge = document.createElement("span");
+        badge.className = "emp-badge";
+        badge.textContent = `EMP ${ref.empLockTimer.toFixed(1)}s`;
+        card.appendChild(badge);
+      }
       this.ui.switchList.appendChild(card);
     }
   }
@@ -527,6 +576,17 @@ class Game {
     this.elapsedTime += dt;
     this.world.update(dt);
     this.optics.update(dt);
+
+    const empEvt = this.emp.update(dt);
+    if (empEvt.lockedNew) {
+      this.showToast(`EMP locked ${empEvt.lockedNew.name} switches (5.0s)`);
+      this.syncSwitchUI();
+    } else if (empEvt.unlockedAny) {
+      this.showToast("EMP lock cleared — switches online");
+      this.syncSwitchUI();
+    } else if (this.emp.getLockedCount() > 0) {
+      this.syncSwitchUI();
+    }
 
     if (this.optics.sunAuto) {
       this.syncReflectorUI();
@@ -647,6 +707,7 @@ class Game {
     this.ctx.clearRect(0, 0, this.width, this.height);
     this.world.render(this.ctx, this.elapsedTime);
     this.optics.render(this.ctx, this.elapsedTime);
+    this.emp.render(this.ctx, this.elapsedTime);
     this.level1.drawHint(this.ctx, this.elapsedTime);
     this.drawCollectible(this.ctx);
     this.player.draw(this.ctx);

@@ -253,6 +253,39 @@ body {
   color: var(--muted);
 }
 
+.dish-switch-card.emp-locked {
+  border-color: #22d3ee;
+  background: rgba(46, 16, 101, 0.55);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.28);
+}
+
+.emp-badge {
+  font-size: 0.66rem;
+  font-weight: 700;
+  color: #a5f3fc;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.emp-btn {
+  border-color: rgba(167, 139, 250, 0.6);
+  color: #e9d5ff;
+}
+
+.emp-btn:hover:not(:disabled) {
+  background: rgba(139, 92, 246, 0.25);
+  border-color: #22d3ee;
+}
+
+.hud-btn.active {
+  background: rgba(139, 92, 246, 0.28);
+  border-color: #22d3ee;
+  color: #cffafe;
+}
+
 .toggle-switch {
   position: relative;
   width: 32px;

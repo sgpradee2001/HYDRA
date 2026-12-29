@@ -6,6 +6,8 @@ window.addEventListener("DOMContentLoaded", () => {
     gates: document.getElementById("gates"),
     targets: document.getElementById("targets"),
     buoys: document.getElementById("buoys"),
+    empBtn: document.getElementById("emp-btn"),
+    empAutoBtn: document.getElementById("emp-auto-btn"),
     level1Btn: document.getElementById("level1-btn"),
     regenBtn: document.getElementById("regen-btn"),
     pauseBtn: document.getElementById("pause-btn"),
