@@ -13,6 +13,7 @@ class OpticsSystem {
     this.sunStreaks = [];
     this.beamSegments = [];
     this.hitFlares = [];
+    this.activeChains = [];
     this.selectedId = "r1";
     this.highlightedTargetId = null;
     this.snapAssist = true;
@@ -346,6 +347,45 @@ class OpticsSystem {
     return snappedTarget;
   }
 
+  // Automatically connect a sequence of reflectors and end at a receiver/target
+  connectRelayChain(chainIds) {
+    const connected = [];
+    for (let i = 0; i < chainIds.length - 1; i++) {
+      const fromRef = this.reflectors.find((r) => r.id === chainIds[i]);
+      if (!fromRef) continue;
+      fromRef.enabled = true;
+      fromRef.autoTrack = false;
+      this.setReflectorTilt(fromRef, this.sunElevation);
+
+      const nextId = chainIds[i + 1];
+      const nextNode =
+        this.reflectors.find((r) => r.id === nextId) ||
+        this.objects.find((o) => o.id === nextId);
+      if (!nextNode) continue;
+
+      fromRef.angle = Math.atan2(nextNode.y - fromRef.y, nextNode.x - fromRef.x);
+      // Extend beam reach when chained so relays easily bridge across the delta
+      fromRef.baseBeamLength = Math.max(fromRef.baseBeamLength, 440);
+      this.recomputeReflectorOptics(fromRef);
+      connected.push(fromRef.name.replace(" Dish", ""));
+      if (i === chainIds.length - 2) {
+        connected.push(nextNode.label || nextNode.name.replace(" Dish", ""));
+      }
+    }
+    return connected;
+  }
+
+  getActiveChainSummary() {
+    if (this.activeChains.length === 0) return "No multi-hop relay active";
+    // Return the longest live connected beam path
+    let longest = this.activeChains[0];
+    for (const ch of this.activeChains) {
+      if (ch.nodes.length > longest.nodes.length) longest = ch;
+    }
+    const hops = Math.max(0, longest.nodes.length - 1);
+    return `${longest.nodes.join(" → ")} (${hops} ${hops === 1 ? "hop" : "hops"})`;
+  }
+
   alignReflectorToTarget(ref, targetId) {
     if (!ref) return null;
     const obj = this.objects.find((o) => o.id === targetId);
@@ -545,7 +585,7 @@ class OpticsSystem {
   }
 
   // Recursive multi-bounce ray tracer supporting dish reflection & prism dispersion
-  traceBeam(ox, oy, dx, dy, maxDist, energy, bounce, sourceId, color, hitPower) {
+  traceBeam(ox, oy, dx, dy, maxDist, energy, bounce, sourceId, color, hitPower, pathNodes) {
     if (bounce > this.maxBounces || energy < 0.1 || maxDist <= 4) return;
 
     const len = Math.hypot(dx, dy) || 1;
@@ -587,12 +627,22 @@ class OpticsSystem {
 
     if (!best) return;
 
+    const nextLabel =
+      best.type === "reflector"
+        ? best.target.name.replace(" Dish", "")
+        : best.target.label;
+    const updatedPath = pathNodes ? [...pathNodes, nextLabel] : [nextLabel];
+    if (updatedPath.length >= 2) {
+      this.activeChains.push({ nodes: updatedPath, energy });
+    }
+
     this.hitFlares.push({
       x: best.x,
       y: best.y,
       energy,
       color: best.type === "object" && best.target.kind === "prism" ? "#bae6fd" : color,
       bounce,
+      isRelay: best.type === "reflector",
     });
 
     if (best.type === "reflector") {
@@ -603,12 +653,13 @@ class OpticsSystem {
         best.y,
         rVec.x,
         rVec.y,
-        maxDist * 0.92,
-        energy * 0.86,
+        maxDist * 0.94,
+        energy * 0.88,
         bounce + 1,
         best.target.id,
         color,
-        hitPower
+        hitPower,
+        updatedPath
       );
     } else if (best.type === "object") {
       const obj = best.target;
@@ -632,12 +683,13 @@ class OpticsSystem {
             obj.y + Math.sin(a) * (obj.r + 4),
             Math.cos(a),
             Math.sin(a),
-            240,
-            energy * 0.62,
+            260,
+            energy * 0.65,
             bounce + 1,
             obj.id,
             dRay.color,
-            hitPower
+            hitPower,
+            updatedPath
           );
         }
       }
@@ -664,9 +716,10 @@ class OpticsSystem {
       if (s.y < -160) s.y += this.height + 320;
     }
 
-    // Reset per-frame traced beams, flares, and target heat accumulation
+    // Reset per-frame traced beams, flares, chains, and target heat accumulation
     this.beamSegments = [];
     this.hitFlares = [];
+    this.activeChains = [];
     const hitPower = new Map();
     for (const obj of this.objects) {
       hitPower.set(obj.id, 0);
@@ -705,7 +758,8 @@ class OpticsSystem {
         0,
         ref.id,
         "#fde047",
-        hitPower
+        hitPower,
+        [ref.name.replace(" Dish", "")]
       );
     }
 
@@ -1309,9 +1363,23 @@ class OpticsSystem {
       ctx.moveTo(seg.x1, seg.y1);
       ctx.lineTo(seg.x2, seg.y2);
       ctx.stroke();
+
+      // Animated energy pulse beads traveling along the beam direction
+      const segLen = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+      const count = Math.max(1, Math.floor(segLen / 95));
+      for (let i = 0; i < count; i++) {
+        const t = ((time * 0.85 + i / count + seg.bounce * 0.17) % 1);
+        const px = seg.x1 + (seg.x2 - seg.x1) * t;
+        const py = seg.y1 + (seg.y2 - seg.y1) * t;
+        ctx.fillStyle = "#ffffff";
+        ctx.globalAlpha = 0.85 * seg.energy;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2 + seg.energy * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
-    // Specular caustic impact flares at every bounce & target point
+    // Specular caustic impact flares & relay hop badges at every bounce point
     for (const f of this.hitFlares) {
       const r = 7 + f.energy * 9 + Math.sin(time * 12 + f.x) * 2;
       const grad = ctx.createRadialGradient(f.x, f.y, 1, f.x, f.y, r);
@@ -1323,6 +1391,23 @@ class OpticsSystem {
       ctx.beginPath();
       ctx.arc(f.x, f.y, r, 0, Math.PI * 2);
       ctx.fill();
+
+      if (f.isRelay) {
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(f.x + 12, f.y - 12, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#fef08a";
+        ctx.font = "700 8px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`#${f.bounce + 1}`, f.x + 12, f.y - 12);
+      }
     }
 
     ctx.restore();

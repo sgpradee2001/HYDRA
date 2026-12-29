@@ -131,6 +131,27 @@ class Game {
       this.showToast("All reflector shutters CLOSED");
     });
 
+    this.ui.chainBtn.addEventListener("click", () => {
+      // Connect a full multi-reflector relay across the braided delta
+      const chain = this.optics.connectRelayChain([
+        "r1",
+        "r2",
+        "r4",
+        "recv-east",
+      ]);
+      // Also align South Dish onto the Delta Receiver for parallel coverage
+      const r3 = this.optics.reflectors.find((r) => r.id === "r3");
+      if (r3) {
+        r3.enabled = true;
+        r3.autoTrack = false;
+        this.optics.setReflectorTilt(r3, this.optics.sunElevation);
+        this.optics.alignReflectorToTarget(r3, "recv-mid");
+      }
+      this.syncSwitchUI();
+      this.syncReflectorUI();
+      this.showToast(`Connected relay: ${chain.join(" → ")}`);
+    });
+
     // Directional sun controls
     this.ui.sunAzSlider.addEventListener("input", (event) => {
       this.optics.setSun(Number(event.target.value), this.optics.sunElevation);
@@ -454,11 +475,14 @@ class Game {
       this.syncReflectorUI();
     }
 
-    // Periodically refresh target detection status pills (smooth & low overhead)
+    // Periodically refresh target detection status pills & active relay path
     this.targetUiTimer = (this.targetUiTimer || 0) + dt;
     if (this.targetUiTimer >= 0.16) {
       this.targetUiTimer = 0;
       this.syncTargetUI();
+      if (this.ui.chainReadout) {
+        this.ui.chainReadout.textContent = `Active Path: ${this.optics.getActiveChainSummary()}`;
+      }
     }
 
     const optStats = this.optics.getStats();

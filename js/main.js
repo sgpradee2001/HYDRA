@@ -27,6 +27,8 @@ window.addEventListener("DOMContentLoaded", () => {
     switchList: document.getElementById("switch-list"),
     allOnBtn: document.getElementById("all-on-btn"),
     allOffBtn: document.getElementById("all-off-btn"),
+    chainBtn: document.getElementById("chain-btn"),
+    chainReadout: document.getElementById("chain-readout"),
     overlay: document.getElementById("overlay"),
     overlayTitle: document.getElementById("overlay-title"),
     overlayMessage: document.getElementById("overlay-message"),
