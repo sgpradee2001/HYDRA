@@ -15,10 +15,11 @@ class Game {
     this.activePuzzle.setup();
     this.player = new Player(160, 150);
 
-    this.state = "menu"; // "menu" | "playing" | "paused"
+    this.state = "menu"; // "menu" | "playing" | "paused" | "won" | "failed"
     this.buoys = 0;
     this.bonusScore = 0;
     this.score = 0;
+    this.progress = this.loadProgress();
     this.collectible = null;
     this.draggingReflector = null;
     this.dragMode = null; // "aim" | "tilt"
@@ -36,6 +37,7 @@ class Game {
     this.syncSwitchUI();
     this.syncTargetUI();
     this.syncPuzzleUI();
+    this.syncLevelButtons();
     this.render();
     this.startLoop();
   }
@@ -83,6 +85,10 @@ class Game {
 
     this.ui.regenBtn.addEventListener("click", () => {
       this.regenerateDelta();
+    });
+
+    this.ui.restartBtn.addEventListener("click", () => {
+      this.restartCurrentLevel();
     });
 
     this.ui.empBtn.addEventListener("click", () => {
@@ -343,11 +349,10 @@ class Game {
       } else if (key === "enter" && (this.state === "won" || this.state === "failed")) {
         this.ui.startBtn.click();
       } else if (key === "r") {
-        if (this.state === "failed") {
-          if (this.currentLevel === 2) this.startLevel2();
-          else this.startLevel1();
-        } else {
+        if (event.shiftKey) {
           this.regenerateDelta();
+        } else {
+          this.restartCurrentLevel();
         }
       } else if (key === "tab") {
         event.preventDefault();
@@ -407,10 +412,63 @@ class Game {
     this.updateHUD();
   }
 
+  loadProgress() {
+    try {
+      const saved = JSON.parse(localStorage.getItem("hydra_progress") || "{}");
+      return {
+        completed: Array.isArray(saved.completed) ? saved.completed : [],
+        bestScores: saved.bestScores || {},
+      };
+    } catch {
+      return { completed: [], bestScores: {} };
+    }
+  }
+
+  saveProgress() {
+    try {
+      localStorage.setItem("hydra_progress", JSON.stringify(this.progress));
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
+  }
+
+  recordLevelWin(level, score) {
+    if (!this.progress.completed.includes(level)) {
+      this.progress.completed.push(level);
+    }
+    const prevBest = Number(this.progress.bestScores[level] || 0);
+    if (score > prevBest) {
+      this.progress.bestScores[level] = score;
+    }
+    this.saveProgress();
+    this.syncLevelButtons();
+  }
+
+  syncLevelButtons() {
+    if (!this.ui.level1Btn || !this.ui.level2Btn) return;
+    const l1Done = this.progress.completed.includes(1);
+    const l2Done = this.progress.completed.includes(2);
+    this.ui.level1Btn.textContent = l1Done ? "Level 1 ✓" : "Level 1";
+    this.ui.level2Btn.textContent = l2Done ? "Level 2 ✓" : "Level 2";
+    this.ui.level1Btn.classList.toggle("completed", l1Done);
+    this.ui.level2Btn.classList.toggle("completed", l2Done);
+    this.ui.level1Btn.classList.toggle("current-level", this.currentLevel === 1);
+    this.ui.level2Btn.classList.toggle("current-level", this.currentLevel === 2);
+  }
+
+  restartCurrentLevel() {
+    if (this.currentLevel === 2) {
+      this.startLevel2();
+    } else {
+      this.startLevel1();
+    }
+  }
+
   startLevel1() {
     this.state = "playing";
     this.currentLevel = 1;
     this.bonusScore = 0;
+    this.buoys = 0;
     this.hideOverlay();
     this.emp.pulses = [];
     this.emp.autoSurge = false;
@@ -423,13 +481,15 @@ class Game {
     this.syncSwitchUI();
     this.syncTargetUI();
     this.syncPuzzleUI();
-    this.showToast("Level 1 started: First Light Across the Delta");
+    this.syncLevelButtons();
+    this.showToast("Level 1 ready — First Light Across the Delta");
   }
 
   startLevel2() {
     this.state = "playing";
     this.currentLevel = 2;
     this.bonusScore = 0;
+    this.buoys = 0;
     this.hideOverlay();
     this.activePuzzle = new Level2Puzzle(this.world, this.optics, this.emp);
     this.activePuzzle.setup();
@@ -440,7 +500,8 @@ class Game {
     this.syncSwitchUI();
     this.syncTargetUI();
     this.syncPuzzleUI();
-    this.showToast("Level 2 started: Dual Convergence (EMP Active)");
+    this.syncLevelButtons();
+    this.showToast("Level 2 ready — Dual Convergence (EMP Active)");
   }
 
   regenerateDelta() {
@@ -881,11 +942,14 @@ class Game {
 
   triggerSuccessState() {
     this.state = "won";
+    this.recordLevelWin(this.currentLevel, this.score);
+    const bestScore = Number(this.progress.bestScores[this.currentLevel] || this.score);
     const wStats = this.world.getStats();
     const oStats = this.optics.getStats();
     const rem = this.activePuzzle.timeRemaining.toFixed(1);
     const stats = [
       { label: "Score", value: this.score },
+      { label: "Best", value: bestScore },
       { label: "Time Left", value: `${rem}s` },
       { label: "Targets", value: `${oStats.lit}/${oStats.total}` },
       { label: "Irrigated", value: `${wStats.irrigatedFields}/${wStats.totalFields}` },
@@ -893,9 +957,9 @@ class Game {
     this.showOverlay(
       `Level ${this.currentLevel} Complete!`,
       this.currentLevel === 1
-        ? "First light restored across the braided delta. Ready for the Dual Convergence challenge?"
+        ? "First light restored across the braided delta. Press Enter or click Next Level to advance!"
         : "Dual Convergence achieved under EMP surge! You mastered the braided delta.",
-      this.currentLevel === 1 ? "Play Level 2" : "Replay Level 2",
+      this.currentLevel === 1 ? "Next Level →" : "Replay Level 2",
       { mode: "won", stats, secondaryLabel: "Free Explore" }
     );
   }

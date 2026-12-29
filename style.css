@@ -317,6 +317,27 @@ body {
   color: #cffafe;
 }
 
+.hud-btn.completed {
+  border-color: #34d399;
+  color: #a7f3d0;
+}
+
+.hud-btn.current-level {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--accent);
+  color: #e0f2fe;
+}
+
+.restart-btn {
+  border-color: rgba(251, 191, 36, 0.5);
+  color: #fef08a;
+}
+
+.restart-btn:hover:not(:disabled) {
+  background: rgba(250, 204, 21, 0.18);
+  border-color: #facc15;
+}
+
 .toggle-switch {
   position: relative;
   width: 32px;

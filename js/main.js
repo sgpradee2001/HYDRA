@@ -11,6 +11,7 @@ window.addEventListener("DOMContentLoaded", () => {
     buoys: document.getElementById("buoys"),
     empBtn: document.getElementById("emp-btn"),
     empAutoBtn: document.getElementById("emp-auto-btn"),
+    restartBtn: document.getElementById("restart-btn"),
     level1Btn: document.getElementById("level1-btn"),
     level2Btn: document.getElementById("level2-btn"),
     regenBtn: document.getElementById("regen-btn"),
