@@ -45,7 +45,9 @@ window.addEventListener("DOMContentLoaded", () => {
     overlay: document.getElementById("overlay"),
     overlayTitle: document.getElementById("overlay-title"),
     overlayMessage: document.getElementById("overlay-message"),
+    overlayStats: document.getElementById("overlay-stats"),
     startBtn: document.getElementById("start-btn"),
+    secondaryBtn: document.getElementById("secondary-btn"),
   };
 
   new Game(canvas, ui);

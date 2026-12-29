@@ -546,6 +546,45 @@ canvas {
   transform: scale(0.97);
 }
 
+.overlay-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.overlay-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: 520px;
+}
+
+.overlay-stat {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.overlay-stat strong {
+  color: #fef08a;
+}
+
+.overlay.won h1 {
+  color: #6ee7b7;
+}
+
+.overlay.failed h1 {
+  color: #fca5a5;
+}
+
+.hidden {
+  display: none !important;
+}
+
 .controls-hint {
   display: flex;
   justify-content: center;

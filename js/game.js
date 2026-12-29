@@ -52,10 +52,30 @@ class Game {
     this.ui.startBtn.addEventListener("click", () => {
       if (this.state === "paused") {
         this.togglePause();
+      } else if (this.state === "won") {
+        if (this.currentLevel === 1) {
+          this.startLevel2();
+        } else {
+          this.startLevel2();
+        }
+      } else if (this.state === "failed") {
+        if (this.currentLevel === 2) {
+          this.startLevel2();
+        } else {
+          this.startLevel1();
+        }
       } else {
         this.start();
       }
     });
+
+    if (this.ui.secondaryBtn) {
+      this.ui.secondaryBtn.addEventListener("click", () => {
+        this.state = "playing";
+        this.hideOverlay();
+        this.updateHUD();
+      });
+    }
 
     this.ui.pauseBtn.addEventListener("click", () => {
       this.togglePause();
@@ -320,8 +340,15 @@ class Game {
       const key = event.key.toLowerCase();
       if (key === "p" || key === "escape") {
         this.togglePause();
+      } else if (key === "enter" && (this.state === "won" || this.state === "failed")) {
+        this.ui.startBtn.click();
       } else if (key === "r") {
-        this.regenerateDelta();
+        if (this.state === "failed") {
+          if (this.currentLevel === 2) this.startLevel2();
+          else this.startLevel1();
+        } else {
+          this.regenerateDelta();
+        }
       } else if (key === "tab") {
         event.preventDefault();
         const ref = this.optics.cycleSelectedReflector();
@@ -677,9 +704,18 @@ class Game {
     if (puzzleEvt) {
       if (puzzleEvt.event === "complete") {
         this.bonusScore += 250 + Math.round(this.activePuzzle.timeRemaining * 10);
-        this.showToast(`Level ${this.currentLevel} Complete (${this.activePuzzle.timeRemaining.toFixed(1)}s left)!`);
+        this.syncReflectorUI();
+        this.syncSwitchUI();
+        this.syncTargetUI();
+        this.syncPuzzleUI();
+        this.updateHUD();
+        this.triggerSuccessState();
+        return;
       } else if (puzzleEvt.event === "timeout") {
-        this.showToast(`Time Expired! Click Reset to retry Level ${this.currentLevel}`);
+        this.syncPuzzleUI();
+        this.updateHUD();
+        this.triggerFailureState();
+        return;
       } else {
         this.bonusScore += 250;
         this.showToast(`Done: ${puzzleEvt.title} (+${puzzleEvt.bonus}s, +250 pts)`);
@@ -843,14 +879,82 @@ class Game {
     this.ui.pauseBtn.disabled = this.state === "menu";
   }
 
-  showOverlay(title, message, buttonLabel) {
+  triggerSuccessState() {
+    this.state = "won";
+    const wStats = this.world.getStats();
+    const oStats = this.optics.getStats();
+    const rem = this.activePuzzle.timeRemaining.toFixed(1);
+    const stats = [
+      { label: "Score", value: this.score },
+      { label: "Time Left", value: `${rem}s` },
+      { label: "Targets", value: `${oStats.lit}/${oStats.total}` },
+      { label: "Irrigated", value: `${wStats.irrigatedFields}/${wStats.totalFields}` },
+    ];
+    this.showOverlay(
+      `Level ${this.currentLevel} Complete!`,
+      this.currentLevel === 1
+        ? "First light restored across the braided delta. Ready for the Dual Convergence challenge?"
+        : "Dual Convergence achieved under EMP surge! You mastered the braided delta.",
+      this.currentLevel === 1 ? "Play Level 2" : "Replay Level 2",
+      { mode: "won", stats, secondaryLabel: "Free Explore" }
+    );
+  }
+
+  triggerFailureState() {
+    this.state = "failed";
+    const oStats = this.optics.getStats();
+    const stepNum = Math.min(
+      this.activePuzzle.stepIndex + 1,
+      this.activePuzzle.steps.length
+    );
+    const stats = [
+      { label: "Reached", value: `Step ${stepNum}/${this.activePuzzle.steps.length}` },
+      { label: "Score", value: this.score },
+      { label: "Targets", value: `${oStats.lit}/${oStats.total}` },
+    ];
+    this.showOverlay(
+      "Mission Failed — Time Expired",
+      `The solar alignment window closed before Level ${this.currentLevel} could be completed.`,
+      `Retry Level ${this.currentLevel}`,
+      { mode: "failed", stats }
+    );
+  }
+
+  showOverlay(title, message, buttonLabel, opts = {}) {
     this.ui.overlayTitle.textContent = title;
     this.ui.overlayMessage.textContent = message;
     this.ui.startBtn.textContent = buttonLabel;
+    this.ui.overlay.classList.remove("won", "failed");
+    if (opts.mode) {
+      this.ui.overlay.classList.add(opts.mode);
+    }
+
+    if (this.ui.overlayStats) {
+      if (opts.stats && opts.stats.length > 0) {
+        this.ui.overlayStats.innerHTML = opts.stats
+          .map((s) => `<div class="overlay-stat">${s.label}: <strong>${s.value}</strong></div>`)
+          .join("");
+        this.ui.overlayStats.classList.remove("hidden");
+      } else {
+        this.ui.overlayStats.classList.add("hidden");
+      }
+    }
+
+    if (this.ui.secondaryBtn) {
+      if (opts.secondaryLabel) {
+        this.ui.secondaryBtn.textContent = opts.secondaryLabel;
+        this.ui.secondaryBtn.classList.remove("hidden");
+      } else {
+        this.ui.secondaryBtn.classList.add("hidden");
+      }
+    }
+
     this.ui.overlay.classList.add("visible");
   }
 
   hideOverlay() {
-    this.ui.overlay.classList.remove("visible");
+    this.ui.overlay.classList.remove("visible", "won", "failed");
+    if (this.ui.overlayStats) this.ui.overlayStats.classList.add("hidden");
+    if (this.ui.secondaryBtn) this.ui.secondaryBtn.classList.add("hidden");
   }
 }
