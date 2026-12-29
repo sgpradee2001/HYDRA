@@ -29,7 +29,7 @@
       <div class="reflector-group">
         <label for="tilt-slider">Tilt <span id="tilt-value">42°</span></label>
         <input id="tilt-slider" type="range" min="10" max="80" value="42" />
-        <button id="tilt-optimal-btn" class="mini-btn" type="button" title="Reset tilt to optimal 42°">Opt 42°</button>
+        <button id="tilt-optimal-btn" class="mini-btn" type="button" title="Match tilt to current sun elevation">Match Sun</button>
       </div>
       <div class="reflector-group">
         <span>Aim</span>
@@ -39,6 +39,21 @@
       <div class="reflector-power">
         Focus: <span id="focus-power">100%</span>
       </div>
+    </section>
+
+    <section class="reflector-bar sun-bar" aria-label="Directional sun controls">
+      <div class="reflector-label">
+        <strong>Directional Sun</strong>
+      </div>
+      <div class="reflector-group">
+        <label for="sun-az-slider">Angle <span id="sun-az-value">135°</span></label>
+        <input id="sun-az-slider" type="range" min="0" max="360" value="135" />
+      </div>
+      <div class="reflector-group">
+        <label for="sun-el-slider">Elevation <span id="sun-el-value">42°</span></label>
+        <input id="sun-el-slider" type="range" min="15" max="80" value="42" />
+      </div>
+      <button id="sun-auto-btn" class="mini-btn" type="button" title="Toggle automatic sun arc">Auto Arc: Off</button>
     </section>
 
     <div class="canvas-container">

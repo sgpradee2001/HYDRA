@@ -90,6 +90,23 @@ class Game {
       this.optics.rotateReflector(ref, Math.PI / 18);
     });
 
+    // Directional sun controls
+    this.ui.sunAzSlider.addEventListener("input", (event) => {
+      this.optics.setSun(Number(event.target.value), this.optics.sunElevation);
+      this.syncReflectorUI();
+    });
+
+    this.ui.sunElSlider.addEventListener("input", (event) => {
+      this.optics.setSun(this.optics.sunAzimuth, Number(event.target.value));
+      this.syncReflectorUI();
+    });
+
+    this.ui.sunAutoBtn.addEventListener("click", () => {
+      this.optics.sunAuto = !this.optics.sunAuto;
+      this.syncReflectorUI();
+      this.showToast(this.optics.sunAuto ? "Sun Auto Arc enabled" : "Sun Auto Arc paused");
+    });
+
     // Suppress context menu so Right-Click / Drag can control reflector tilt
     this.canvas.addEventListener("contextmenu", (event) => {
       event.preventDefault();
@@ -240,11 +257,18 @@ class Game {
 
   syncReflectorUI() {
     const ref = this.optics.getSelectedReflector();
-    if (!ref) return;
-    this.ui.dishName.textContent = ref.name;
-    this.ui.tiltSlider.value = String(ref.tilt);
-    this.ui.tiltValue.textContent = `${ref.tilt}°`;
-    this.ui.focusPower.textContent = `${Math.round((ref.power || 1) * 100)}%`;
+    if (ref) {
+      this.ui.dishName.textContent = ref.name;
+      this.ui.tiltSlider.value = String(ref.tilt);
+      this.ui.tiltValue.textContent = `${ref.tilt}°`;
+      this.ui.focusPower.textContent = `${Math.round((ref.power || 1) * 100)}%`;
+    }
+    this.ui.sunAzSlider.value = String(Math.round(this.optics.sunAzimuth));
+    this.ui.sunAzValue.textContent = `${Math.round(this.optics.sunAzimuth)}°`;
+    this.ui.sunElSlider.value = String(Math.round(this.optics.sunElevation));
+    this.ui.sunElValue.textContent = `${Math.round(this.optics.sunElevation)}°`;
+    this.ui.sunAutoBtn.textContent = this.optics.sunAuto ? "Auto Arc: On" : "Auto Arc: Off";
+    this.ui.sunAutoBtn.classList.toggle("active", this.optics.sunAuto);
   }
 
   togglePause() {
@@ -276,6 +300,10 @@ class Game {
     this.elapsedTime += dt;
     this.world.update(dt);
     this.optics.update(dt);
+
+    if (this.optics.sunAuto) {
+      this.syncReflectorUI();
+    }
 
     const optStats = this.optics.getStats();
     if (optStats.lit !== this.lastLitCount) {

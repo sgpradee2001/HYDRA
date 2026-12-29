@@ -137,6 +137,21 @@ body {
   border-color: #facc15;
 }
 
+.mini-btn.active {
+  background: rgba(250, 204, 21, 0.25);
+  border-color: #facc15;
+  color: #fef08a;
+}
+
+.sun-bar {
+  border-color: rgba(250, 204, 21, 0.28);
+  background: rgba(34, 44, 42, 0.9);
+}
+
+.sun-bar input[type="range"] {
+  accent-color: #fbbf24;
+}
+
 .canvas-container {
   position: relative;
   width: 100%;

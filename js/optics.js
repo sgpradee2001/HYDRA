@@ -2,15 +2,57 @@ class OpticsSystem {
   constructor(width, height) {
     this.width = width;
     this.height = height;
-    // Incoming parallel sunlight angle (from top-left/west-southwest)
-    this.sunAngle = Math.PI * 0.22;
-    this.optimalTilt = 42;
+    // Directional sunlight state
+    this.sunAzimuth = 135; // Degrees: direction light travels across map (135 = from top-left)
+    this.sunElevation = 42; // Degrees above horizon (15 - 80)
+    this.sunAuto = false;
+    this.optimalTilt = this.sunElevation;
     this.reflectors = [];
     this.objects = [];
     this.props = [];
+    this.sunStreaks = [];
     this.selectedId = "r1";
 
     this.populate();
+    this.seedSunStreaks();
+  }
+
+  seedSunStreaks() {
+    this.sunStreaks = [];
+    for (let i = 0; i < 14; i++) {
+      this.sunStreaks.push({
+        x: Math.random() * this.width,
+        y: Math.random() * this.height,
+        len: 120 + Math.random() * 180,
+        width: 18 + Math.random() * 34,
+        speed: 35 + Math.random() * 30,
+        alpha: 0.035 + Math.random() * 0.04,
+      });
+    }
+  }
+
+  getSunVector() {
+    const rad = (this.sunAzimuth * Math.PI) / 180;
+    return { x: Math.cos(rad), y: Math.sin(rad), rad };
+  }
+
+  setSun(azimuthDeg, elevationDeg) {
+    this.sunAzimuth = ((azimuthDeg % 360) + 360) % 360;
+    this.sunElevation = Math.max(15, Math.min(80, Math.round(elevationDeg)));
+    this.optimalTilt = this.sunElevation;
+    for (const ref of this.reflectors) {
+      this.recomputeReflectorOptics(ref);
+    }
+  }
+
+  getShadowOffset(height = 14) {
+    const sun = this.getSunVector();
+    // Low sun = long shadow; high sun = short shadow
+    const stretch = Math.max(0.35, Math.min(2.1, Math.cos((this.sunElevation * Math.PI) / 180) * 2.1));
+    return {
+      dx: sun.x * height * stretch * 0.55,
+      dy: sun.y * height * stretch * 0.55,
+    };
   }
 
   populate() {
@@ -156,10 +198,22 @@ class OpticsSystem {
   }
 
   recomputeReflectorOptics(ref) {
-    // Cosine-falloff efficiency relative to optimal sun elevation angle (42 deg)
-    const diff = Math.abs(ref.tilt - this.optimalTilt);
-    ref.power = Math.max(0.25, Math.min(1, 1 - diff / 58));
-    // Lower tilt sends beam farther horizontally; steeper tilt concentrates closer
+    // 1. Elevation match: dish tilt tracks current sun elevation angle
+    const tiltDiff = Math.abs(ref.tilt - this.sunElevation);
+    const elevFactor = Math.max(0.28, 1 - tiltDiff / 60);
+
+    // 2. Directional sun catch factor: slight bonus when sunbeam hits dish broadside vs dead behind
+    const sun = this.getSunVector();
+    const dishX = Math.cos(ref.angle);
+    const dishY = Math.sin(ref.angle);
+    // Dot product with incoming sun direction (inverted sun vector)
+    const incidence = -(dishX * sun.x + dishY * sun.y);
+    const dirFactor = 0.72 + 0.28 * ((incidence + 1) / 2);
+
+    ref.power = Math.max(0.2, Math.min(1, elevFactor * dirFactor));
+    ref.optimalForSun = tiltDiff <= 5;
+
+    // Lower tilt projects farther horizontally; steeper tilt focuses closer
     const reachScale = 0.55 + Math.cos(((ref.tilt - 10) / 70) * (Math.PI * 0.42)) * 0.55;
     ref.beamLength = Math.round(ref.baseBeamLength * reachScale);
   }
@@ -217,7 +271,26 @@ class OpticsSystem {
   }
 
   update(dt) {
-    // Reset per-frame hits (weighted by each reflector's tilt focus power)
+    // Optional slow solar arc across the delta sky
+    if (this.sunAuto) {
+      this.sunAzimuth = (this.sunAzimuth + dt * 9) % 360;
+      const arc = 0.5 + 0.5 * Math.sin(((this.sunAzimuth - 40) * Math.PI) / 180);
+      this.sunElevation = Math.round(20 + arc * 52);
+      this.optimalTilt = this.sunElevation;
+    }
+
+    // Drift ambient directional sunbeam shafts
+    const sun = this.getSunVector();
+    for (const s of this.sunStreaks) {
+      s.x += sun.x * s.speed * dt;
+      s.y += sun.y * s.speed * dt;
+      if (s.x > this.width + 160) s.x -= this.width + 320;
+      if (s.x < -160) s.x += this.width + 320;
+      if (s.y > this.height + 160) s.y -= this.height + 320;
+      if (s.y < -160) s.y += this.height + 320;
+    }
+
+    // Reset per-frame hits (weighted by each reflector's directional sun focus power)
     const hitPower = new Map();
     for (const obj of this.objects) hitPower.set(obj.id, 0);
 
@@ -493,10 +566,11 @@ class OpticsSystem {
       ctx.setLineDash([]);
     }
 
-    // Stone turntable plinth shadow & base
-    ctx.fillStyle = "rgba(15, 23, 42, 0.35)";
+    // Dynamic cast shadow based on directional sun azimuth & elevation
+    const sh = this.getShadowOffset(14);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
     ctx.beginPath();
-    ctx.arc(4, 5, 19, 0, Math.PI * 2);
+    ctx.arc(sh.dx, sh.dy, 19, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = "#475569";
@@ -590,11 +664,121 @@ class OpticsSystem {
     }
   }
 
+  drawSunbeams(ctx) {
+    const sun = this.getSunVector();
+    // Warmer golden tint at low sun elevation, cleaner bright daylight at high noon
+    const elevT = (this.sunElevation - 15) / 65;
+    const r = 255;
+    const g = Math.round(205 + elevT * 42);
+    const b = Math.round(115 + elevT * 85);
+
+    // Subtle overall directional sunlight wash across the delta
+    ctx.save();
+    const wash = ctx.createLinearGradient(
+      this.width * (0.5 - sun.x * 0.6),
+      this.height * (0.5 - sun.y * 0.6),
+      this.width * (0.5 + sun.x * 0.6),
+      this.height * (0.5 + sun.y * 0.6)
+    );
+    wash.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${0.09 + elevT * 0.04})`);
+    wash.addColorStop(0.55, `rgba(${r}, ${g}, ${b}, 0.02)`);
+    wash.addColorStop(1, "rgba(15, 23, 42, 0.08)");
+    ctx.fillStyle = wash;
+    ctx.fillRect(0, 0, this.width, this.height);
+
+    // Sweeping parallel directional sunbeam shafts
+    ctx.lineCap = "round";
+    for (const s of this.sunStreaks) {
+      const grad = ctx.createLinearGradient(
+        s.x - sun.x * (s.len / 2),
+        s.y - sun.y * (s.len / 2),
+        s.x + sun.x * (s.len / 2),
+        s.y + sun.y * (s.len / 2)
+      );
+      grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0)`);
+      grad.addColorStop(0.5, `rgba(${r}, ${g}, ${b}, ${s.alpha * (0.7 + 0.5 * elevT)})`);
+      grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = s.width;
+      ctx.beginPath();
+      ctx.moveTo(s.x - sun.x * (s.len / 2), s.y - sun.y * (s.len / 2));
+      ctx.lineTo(s.x + sun.x * (s.len / 2), s.y + sun.y * (s.len / 2));
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawSunCompass(ctx) {
+    const cx = this.width - 48;
+    const cy = 48;
+    const r = 28;
+    const sun = this.getSunVector();
+
+    ctx.save();
+    // Backdrop dial
+    ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+    ctx.strokeStyle = "rgba(253, 224, 71, 0.55)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner compass ticks
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.4)";
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
+      ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+      ctx.stroke();
+    }
+
+    // Incoming sunbeam arrow vector
+    const sx = cx - sun.x * 16;
+    const sy = cy - sun.y * 16;
+    const ex = cx + sun.x * 14;
+    const ey = cy + sun.y * 14;
+
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    // Sun source orb on the incoming rim
+    ctx.fillStyle = "#fef08a";
+    ctx.beginPath();
+    ctx.arc(sx, sy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Arrowhead showing ray direction
+    const a = sun.rad;
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.moveTo(ex, ey);
+    ctx.lineTo(ex - Math.cos(a - 0.55) * 6, ey - Math.sin(a - 0.55) * 6);
+    ctx.lineTo(ex - Math.cos(a + 0.55) * 6, ey - Math.sin(a + 0.55) * 6);
+    ctx.closePath();
+    ctx.fill();
+
+    // Elevation readout below dial
+    ctx.fillStyle = "#fef9c3";
+    ctx.font = "600 9px system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(`SUN ${Math.round(this.sunElevation)}°`, cx, cy + r + 11);
+    ctx.restore();
+  }
+
   render(ctx, time) {
+    this.drawSunbeams(ctx);
     this.drawProps(ctx, time);
     this.drawObjects(ctx, time);
     for (const ref of this.reflectors) {
       this.drawReflector(ctx, ref, time);
     }
+    this.drawSunCompass(ctx);
   }
 }
